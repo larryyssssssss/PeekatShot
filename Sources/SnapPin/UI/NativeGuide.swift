@@ -214,7 +214,7 @@
       window.contentMinSize = NSSize(width: 980, height: 560)
       window.isReleasedWhenClosed = false
       window.acceptsMouseMovedEvents = true
-      side = NSHostingView(rootView: GuideList(model: model))
+      side = NSHostingView(rootView: GuideList(player: player, model: model))
       info = NSHostingView(rootView: GuideInfo(model: model))
       let root = window.contentView!
       root.wantsLayer = true

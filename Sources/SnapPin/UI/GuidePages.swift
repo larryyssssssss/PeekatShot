@@ -122,6 +122,7 @@
   }
 
   struct GuideList: View {
+    @ObservedObject var player: GuidePlayer
     @ObservedObject var model: GuideModel
     var body: some View {
       VStack(spacing: 9) {
@@ -165,7 +166,8 @@
         !q.isEmpty && page.rows[$0][0].localizedCaseInsensitiveContains(q)
       }
       let shown = tours.indices.filter {
-        q.isEmpty || tours[$0].localizedCaseInsensitiveContains(q) || (q == "记号笔" && $0 == 3)
+        q.isEmpty || tours[$0].localizedCaseInsensitiveContains(q)
+          || (q == "记号笔" && ["capture", "edit"].contains(id) && [2, 3].contains($0))
       }
       if q.isEmpty || !matches.isEmpty || !shown.isEmpty
         || page.name.localizedCaseInsensitiveContains(q)
@@ -187,7 +189,7 @@
           ForEach(shown, id: \.self) { i in
             Button {
               model.query = ""
-              if model.page != id { Book.host.showPage(id) }
+              if model.page != id || model.directoryPage != id { Book.host.showPage(id) }
               Book.host.player.start(i)
             } label: {
               HStack(spacing: 7) {
@@ -196,7 +198,7 @@
                 Spacer()
               }.padding(.leading, 9).padding(.vertical, 4)
                 .foregroundStyle(
-                  active && Book.host.player.chosen == i ? Color.teal : Color.secondary
+                  active && player.chosen == i ? Color.teal : Color.secondary
                 ).contentShape(Rectangle())
             }.buttonStyle(.plain)
           }

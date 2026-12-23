@@ -749,7 +749,9 @@
             }
             let root = host.window.contentView!
             root.layoutSubtreeIfNeeded()
-            if index < 5 || index >= Self.drawing.count || id == "edit" && index == 10 {
+            if ProcessInfo.processInfo.environment["GUIDE_SKIP_IMAGES"] == nil
+              && (index < 5 || index >= Self.drawing.count || id == "edit" && index == 10)
+            {
               let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
               root.cacheDisplay(in: root.bounds, to: rep)
               try rep.representation(using: .png, properties: [:])!.write(
