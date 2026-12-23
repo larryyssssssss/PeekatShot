@@ -1,4 +1,7 @@
 // swift-tools-version: 5.10
+// Copyright (c) 2026 larryyssssssss
+// SPDX-License-Identifier: GPL-3.0-only
+// See BRAND.md for the separate terms covering the official artwork.
 import PackageDescription
 
 let package = Package(

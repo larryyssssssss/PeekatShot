@@ -52,4 +52,12 @@ PeekatShot 是一款 macOS 原生截图工具，把截图、标注、贴图、�
 
 前往 [版本下载](https://github.com/larryyssssssss/PeekatShot/releases) 查看可用的 macOS 安装包。截图相关功能需要屏幕录制和辅助功能权限。应用首次启动时跟随系统语言，也可以在设置中切换。
 
-[MIT 开源协议](LICENSE)
+## 开源协议与品牌
+
+版权所有 © 2026 larryyssssssss
+
+PeekatShot 源码采用 [GNU 通用公共许可证第 3 版](LICENSE)（仅限此版本，`GPL-3.0-only`）。你可以使用、修改和分发代码，包括商业用途。分发二进制程序时，请按 GPL 要求提供对应源码。软件不提供担保。
+
+PeekatShot 名称、标志和猫鼬原画适用[品牌使用说明](BRAND.md)。衍生版本可以替换为自己的图标。菜单栏图标绘制代码仍按 GPL 授权。
+
+[v1.1.9](https://github.com/larryyssssssss/PeekatShot/blob/v1.1.9/LICENSE) 及此前发布的版本仍适用 MIT 许可。

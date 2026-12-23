@@ -52,4 +52,12 @@ An optional private mode avoids automatically saving captures to history and kee
 
 Visit [Releases](https://github.com/larryyssssssss/PeekatShot/releases) for available macOS downloads. Screen Recording and Accessibility permissions are needed for relevant capture features. The app follows the system language initially; you can change it in settings.
 
-[MIT License](LICENSE)
+## License and branding
+
+Copyright © 2026 larryyssssssss
+
+PeekatShot source code is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). You may use, modify and redistribute it, including commercially. When distributing binaries, provide the corresponding source as required by the GPL. The software comes without warranty.
+
+The PeekatShot name, logo and meerkat artwork are covered by the [brand policy](BRAND.md). Forks can use their own artwork. The menu bar drawing code remains under the GPL.
+
+Releases through [v1.1.9](https://github.com/larryyssssssss/PeekatShot/blob/v1.1.9/LICENSE) retain their MIT license.
