@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
     }
 
-    /// 绘制 PeekatShot 专属菜单栏单色模板图标（极简圆角取景框 + 贴底探头猫鼬剪影，去除微小噪点，与系统菜单栏图标保持同等视觉分量）
+    /// 绘制 PeekatShot 专属无边框菜单栏单色模板图标（大尺寸探头猫鼬剪影 + 干净镂空双眼，视觉分量与系统原生图标完全齐平）
     private func makePeekatStatusBarIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { _ in
@@ -88,53 +88,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ctx.setAllowsAntialiasing(true)
             ctx.setShouldAntialias(true)
 
-            // 1. 统一外框：圆角取景框（视觉高度 15pt，与系统控制中心 / OpenAI 等菜单栏图标对齐）
-            let frameRect = CGRect(x: 1.75, y: 1.75, width: 14.5, height: 14.5)
-            let framePath = CGPath(roundedRect: frameRect, cornerWidth: 4.0, cornerHeight: 4.0, transform: nil)
+            ctx.setFillColor(NSColor.black.cgColor)
             ctx.setStrokeColor(NSColor.black.cgColor)
-            ctx.setLineWidth(1.65)
-            ctx.addPath(framePath)
+
+            // 1. 底部一条轻巧圆润的「桌面沿」短横线（让小猫鼬像趴在菜单栏边探出头来）
+            ctx.setLineWidth(1.5)
+            ctx.setLineCap(.round)
+            ctx.move(to: CGPoint(x: 2.2, y: 2.0))
+            ctx.addLine(to: CGPoint(x: 15.8, y: 2.0))
             ctx.strokePath()
 
-            // 2. 在圆角框内部裁剪，让探头剪影与底边浑然一体（无悬空脖子）
+            // 2. 放大的探头猫鼬剪影（总高 ~15pt，微微歪头 6°，饱满圆润、辨识度拉满）
             ctx.saveGState()
-            ctx.addPath(framePath)
-            ctx.clip()
+            ctx.translateBy(x: 9.0, y: 8.6)
+            ctx.rotate(by: -0.09)
 
-            ctx.setFillColor(NSColor.black.cgColor)
-            ctx.saveGState()
-            ctx.translateBy(x: 9.0, y: 5.2)
-            ctx.rotate(by: -0.07)
+            // 左右对称圆润小耳朵
+            ctx.fillEllipse(in: CGRect(x: -7.5, y: 0.4, width: 3.6, height: 4.1))
+            ctx.fillEllipse(in: CGRect(x: 3.9, y: 0.4, width: 3.6, height: 4.1))
 
-            // 左右圆润小耳（紧贴头侧）
-            ctx.fillEllipse(in: CGRect(x: -5.2, y: 2.3, width: 2.6, height: 3.0))
-            ctx.fillEllipse(in: CGRect(x: 2.6, y: 2.3, width: 2.6, height: 3.0))
-
-            // 头身一体剪影（直接延伸到底边外，被 framePath 干净裁齐）
-            let headPath = CGMutablePath()
-            headPath.move(to: CGPoint(x: -4.4, y: -5.0))
-            headPath.addCurve(
-                to: CGPoint(x: 0.0, y: 6.1),
-                control1: CGPoint(x: -4.8, y: 2.4),
-                control2: CGPoint(x: -3.2, y: 6.1)
+            // 饱满头部 + 颈肩剪影（稳稳接到底部横线）
+            let body = CGMutablePath()
+            body.move(to: CGPoint(x: -5.4, y: -6.8))
+            body.addCurve(
+                to: CGPoint(x: -6.2, y: 1.6),
+                control1: CGPoint(x: -5.6, y: -3.2),
+                control2: CGPoint(x: -6.5, y: -0.8)
             )
-            headPath.addCurve(
-                to: CGPoint(x: 4.4, y: -5.0),
-                control1: CGPoint(x: 3.2, y: 6.1),
-                control2: CGPoint(x: 4.8, y: 2.4)
+            body.addCurve(
+                to: CGPoint(x: 0.0, y: 6.9),
+                control1: CGPoint(x: -5.8, y: 5.1),
+                control2: CGPoint(x: -3.3, y: 6.9)
             )
-            headPath.closeSubpath()
-            ctx.addPath(headPath)
+            body.addCurve(
+                to: CGPoint(x: 6.2, y: 1.6),
+                control1: CGPoint(x: 3.3, y: 6.9),
+                control2: CGPoint(x: 5.8, y: 5.1)
+            )
+            body.addCurve(
+                to: CGPoint(x: 5.4, y: -6.8),
+                control1: CGPoint(x: 6.5, y: -0.8),
+                control2: CGPoint(x: 5.6, y: -3.2)
+            )
+            body.closeSubpath()
+            ctx.addPath(body)
             ctx.fillPath()
 
-            // 两枚干净利落的纯镂空大圆眼（18pt 下最清晰耐看，不糊成一团）
+            // 3. 两枚干净饱满的纯镂空大眼（无杂乱细瞳孔/小点，18pt 下清晰可爱又克制）
             ctx.setBlendMode(.clear)
-            ctx.fillEllipse(in: CGRect(x: -2.75, y: 1.55, width: 2.0, height: 2.2))
-            ctx.fillEllipse(in: CGRect(x: 0.75, y: 1.55, width: 2.0, height: 2.2))
+            ctx.fillEllipse(in: CGRect(x: -3.9, y: 0.5, width: 2.8, height: 3.0))
+            ctx.fillEllipse(in: CGRect(x: 1.1, y: 0.5, width: 2.8, height: 3.0))
+
+            // 轻巧的小吻部弧线微刻（增强猫鼬神态，同时保持极简剪影）
+            ctx.fillEllipse(in: CGRect(x: -0.95, y: -2.0, width: 1.9, height: 1.25))
 
             ctx.restoreGState()
-            ctx.restoreGState()
-
             return true
         }
         img.isTemplate = true
@@ -146,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let hotKeys = AppSettings.shared.hotKeys
 
+        // 1. 核心高频动作（3 项）
         menu.addItem(makeMenuItem(
             title: L10n.t("Capture Screen", zh: "开始截屏"),
             shortcutHint: hotKeys[.capture]?.displayString,
@@ -153,22 +162,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(actionStartCapture)
         ))
 
-        let privacy = makeMenuItem(title: L10n.t("Private mode · no history", zh: "无痕模式 · 不留历史"), shortcutHint: nil, symbol: "eye.slash", action: #selector(togglePrivacy))
-        privacy.state = CapturePrivacy.enabled ? .on : .off
-        privacy.toolTip = "本次运行有效。剪贴板、主动保存和云端请求仍由你控制。"
-        menu.addItem(privacy)
-        let projects = makeMenuItem(title: L10n.t("Keep editable projects", zh: "保留可编辑工程（包含底图）"), shortcutHint: nil, symbol: "square.stack.3d.up", action: #selector(toggleProjects))
-        projects.state = EditableCapture.enabled ? .on : .off
-        projects.toolTip = "工程随历史清理。打码和更早的标注会固化，其他遮盖可移除，请用马赛克保护隐私。"
-        menu.addItem(projects)
-        menu.addItem(makeMenuItem(title: L10n.t("Edit image…", zh: "打开图片编辑…"), shortcutHint: nil, symbol: "photo", action: #selector(editImage)))
-        menu.addItem(makeMenuItem(title: L10n.t("Edit clipboard image", zh: "编辑剪贴板图片"), shortcutHint: nil, symbol: "doc.on.clipboard", action: #selector(editClipboard)))
-        menu.addItem(makeMenuItem(title: L10n.t("Recent captures", zh: "最近截图"), shortcutHint: hotKeys[.recentHistory]?.displayString, symbol: "clock", action: #selector(recent)))
-        menu.addItem(makeMenuItem(title: L10n.t("Combine images…", zh: "连续截图与拼图…"), shortcutHint: nil, symbol: "rectangle.split.2x1", action: #selector(collage)))
         let delayMenu = NSMenu()
         delayMenu.addItem(makeMenuItem(title: L10n.t("Capture in 3s", zh: "3 秒后截屏"), shortcutHint: nil, symbol: "timer", action: #selector(actionDelayCapture3)))
         delayMenu.addItem(makeMenuItem(title: L10n.t("Capture in 5s", zh: "5 秒后截屏"), shortcutHint: nil, symbol: "timer", action: #selector(actionDelayCapture5)))
-        let delayItem = NSMenuItem(title: L10n.t("Delayed Capture (Menus/Popups)", zh: "延时截屏（截右键菜单/弹窗）"), action: nil, keyEquivalent: "")
+        let delayItem = NSMenuItem(title: L10n.t("Delayed Capture", zh: "延时截屏"), action: nil, keyEquivalent: "")
         if let img = NSImage(systemSymbolName: "timer", accessibilityDescription: "Delayed Capture") {
             img.isTemplate = true
             delayItem.image = img
@@ -183,91 +180,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(actionPinClipboard)
         ))
 
-        menu.addItem(.separator())
-
+        // 2. 动态贴图控制区（仅桌面有贴图时才显示，0 贴图时不占行）
         let pinCount = PinManager.shared.activePinCount
-        let toggleTitle = PinManager.shared.allPinsHidden
-            ? L10n.t("Show All Pins (\(pinCount))", zh: "恢复显示全部贴图（\(pinCount)）")
-            : L10n.t("Hide All Pins (\(pinCount))", zh: "隐藏全部贴图（\(pinCount)）")
-        let toggleItem = makeMenuItem(
-            title: toggleTitle,
-            shortcutHint: hotKeys[.toggleAllPins]?.displayString,
-            symbol: PinManager.shared.allPinsHidden ? "eye" : "eye.slash",
-            action: #selector(actionToggleAllPins)
-        )
-        toggleItem.isEnabled = pinCount > 0
-        menu.addItem(toggleItem)
+        if pinCount > 0 {
+            menu.addItem(.separator())
 
-        if PinManager.shared.hasClickThroughPins {
+            let toggleTitle = PinManager.shared.allPinsHidden
+                ? L10n.t("Show All Pins (\(pinCount))", zh: "恢复显示全部贴图（\(pinCount)）")
+                : L10n.t("Hide All Pins (\(pinCount))", zh: "隐藏全部贴图（\(pinCount)）")
             menu.addItem(makeMenuItem(
-                title: L10n.t("Disable Click-Through on All Pins", zh: "解除全部贴图鼠标穿透"),
+                title: toggleTitle,
+                shortcutHint: hotKeys[.toggleAllPins]?.displayString,
+                symbol: PinManager.shared.allPinsHidden ? "eye" : "eye.slash",
+                action: #selector(actionToggleAllPins)
+            ))
+
+            if PinManager.shared.hasClickThroughPins {
+                menu.addItem(makeMenuItem(
+                    title: L10n.t("Disable Click-Through", zh: "解除全部贴图鼠标穿透"),
+                    shortcutHint: nil,
+                    symbol: "cursorarrow.rays",
+                    action: #selector(actionDisableClickThrough)
+                ))
+            }
+
+            menu.addItem(makeMenuItem(
+                title: L10n.t("Close All Pins", zh: "关闭全部贴图"),
                 shortcutHint: nil,
-                symbol: "cursorarrow.rays",
-                action: #selector(actionDisableClickThrough)
+                symbol: "xmark.circle",
+                action: #selector(actionCloseAllPins)
             ))
         }
 
-        let closeAllItem = makeMenuItem(
-            title: L10n.t("Close All Pins", zh: "关闭全部贴图"),
-            shortcutHint: nil,
-            symbol: "xmark.circle",
-            action: #selector(actionCloseAllPins)
-        )
-        closeAllItem.isEnabled = pinCount > 0
-        menu.addItem(closeAllItem)
-
         menu.addItem(.separator())
 
-        let aiCount = AIChatSessionStore.shared.sessions.count
+        // 3. 历史、AI 会话与折叠工具（3 项）
+        let historyCount = HistoryManager.shared.items.count
+        let recentTitle = historyCount > 0
+            ? L10n.t("Recent Captures (\(historyCount))…", zh: "最近截图（\(historyCount)）…")
+            : L10n.t("Recent Captures…", zh: "最近截图…")
         menu.addItem(makeMenuItem(
-            title: L10n.t("AI Vision Sessions (\(aiCount))...", zh: "AI 识图会话清单（\(aiCount)）..."),
+            title: recentTitle,
+            shortcutHint: hotKeys[.recentHistory]?.displayString,
+            symbol: "clock.arrow.circlepath",
+            action: #selector(recent)
+        ))
+
+        let aiCount = AIChatSessionStore.shared.sessions.count
+        let aiTitle = aiCount > 0
+            ? L10n.t("AI Vision Sessions (\(aiCount))…", zh: "AI 识图会话（\(aiCount)）…")
+            : L10n.t("AI Vision Sessions…", zh: "AI 识图会话…")
+        menu.addItem(makeMenuItem(
+            title: aiTitle,
             shortcutHint: nil,
             symbol: "sparkles",
             action: #selector(actionShowAIChatHistory)
         ))
 
-        let historyCount = HistoryManager.shared.items.count
-        menu.addItem(makeMenuItem(
-            title: L10n.t("Capture History (\(historyCount))...", zh: "截图历史回溯（\(historyCount)）..."),
-            shortcutHint: nil,
-            symbol: "clock.arrow.circlepath",
-            action: #selector(actionShowHistory)
-        ))
-        menu.addItem(makeMenuItem(
-            title: L10n.t("Open Screenshots Folder", zh: "打开自动截图文件夹 (Pictures/Screenshots)"),
-            shortcutHint: nil,
-            symbol: "folder",
-            action: #selector(actionOpenScreenshotsFolder)
-        ))
-
+        // 低频实用工具收纳进「更多工具」子菜单，保持主菜单清爽克制
+        let toolsMenu = NSMenu()
+        toolsMenu.addItem(makeMenuItem(title: L10n.t("Edit Image…", zh: "打开图片编辑…"), shortcutHint: nil, symbol: "photo", action: #selector(editImage)))
+        toolsMenu.addItem(makeMenuItem(title: L10n.t("Edit Clipboard Image", zh: "编辑剪贴板图片"), shortcutHint: nil, symbol: "doc.on.clipboard", action: #selector(editClipboard)))
+        toolsMenu.addItem(makeMenuItem(title: L10n.t("Combine Images & Collage…", zh: "连续截图与拼图…"), shortcutHint: nil, symbol: "rectangle.split.2x1", action: #selector(collage)))
+        toolsMenu.addItem(.separator())
+        toolsMenu.addItem(makeMenuItem(title: L10n.t("Open Screenshots Folder", zh: "打开自动截图文件夹"), shortcutHint: nil, symbol: "folder", action: #selector(actionOpenScreenshotsFolder)))
         let desktopHidden = DesktopIconsService.shared.areIconsHidden
-        menu.addItem(makeMenuItem(
+        toolsMenu.addItem(makeMenuItem(
             title: desktopHidden ? L10n.t("Show Desktop Icons", zh: "恢复显示桌面图标") : L10n.t("Hide Desktop Icons", zh: "一键隐藏桌面图标"),
             shortcutHint: nil,
             symbol: desktopHidden ? "eye" : "eye.slash",
             action: #selector(actionToggleDesktopIcons)
         ))
+        toolsMenu.addItem(.separator())
+        let privacy = makeMenuItem(title: L10n.t("Private Mode (No History)", zh: "无痕模式 · 不留历史"), shortcutHint: nil, symbol: "eye.slash", action: #selector(togglePrivacy))
+        privacy.state = CapturePrivacy.enabled ? .on : .off
+        toolsMenu.addItem(privacy)
 
+        let toolsItem = NSMenuItem(title: L10n.t("More Tools", zh: "更多工具"), action: nil, keyEquivalent: "")
+        if let img = NSImage(systemSymbolName: "wrench.and.screwdriver", accessibilityDescription: "More Tools") {
+            img.isTemplate = true
+            toolsItem.image = img
+        }
+        toolsItem.submenu = toolsMenu
+        menu.addItem(toolsItem)
+
+        menu.addItem(.separator())
+
+        // 4. 设置与退出（2 项）
         menu.addItem(makeMenuItem(
-            title: L10n.t("Settings & Shortcuts...", zh: "偏好设置与快捷键..."),
+            title: L10n.t("Settings…", zh: "偏好设置…"),
             shortcutHint: "⌘,",
             symbol: "gearshape",
             action: #selector(actionShowSettings)
         ))
-        menu.addItem(makeMenuItem(
-            title: L10n.t("Onboarding & Setup Guide...", zh: "新手引导与权限/AI 配置说明..."),
-            shortcutHint: nil,
-            symbol: "questionmark.circle",
-            action: #selector(actionShowOnboarding)
-        ))
-        menu.addItem(makeMenuItem(
-            title: L10n.t("Check for Updates...", zh: "检查更新..."),
-            shortcutHint: nil,
-            symbol: "arrow.down.circle",
-            action: #selector(actionCheckForUpdates)
-        ))
-
-        menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: L10n.t("Quit PeekatShot", zh: "退出 PeekatShot"), action: #selector(actionQuit), keyEquivalent: "q")
         quitItem.target = self

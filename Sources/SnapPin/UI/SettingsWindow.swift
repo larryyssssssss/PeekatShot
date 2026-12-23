@@ -111,6 +111,7 @@ private struct GeneralSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var loginStatusMessage: String?
+    @State private var keepEditableProjects: Bool = EditableCapture.enabled
 
     var body: some View {
         Form {
@@ -141,6 +142,10 @@ private struct GeneralSettingsTab: View {
                 }
                 Toggle(L10n.t("Play subtle sound on copy, pin, or save", zh: "截屏复制/贴图/保存时播放轻柔提示音"), isOn: $settings.playFeedbackSound)
                 Toggle(L10n.t("Show Quick Access floating preview card after capture", zh: "截屏复制后在左下角显示快捷拖拽卡片（可直接拖进微信/飞书/网页）"), isOn: $settings.showQuickAccessOverlay)
+                Toggle(L10n.t("Keep editable capture projects (for re-editing annotations later)", zh: "保留可编辑工程（包含底图，便于后续二次修改标注）"), isOn: $keepEditableProjects)
+                    .onChange(of: keepEditableProjects) { _, enabled in
+                        EditableCapture.enabled = enabled
+                    }
             }
 
             Section("保存与导出") {
