@@ -48,8 +48,10 @@ final class RequestLifecycleTests: XCTestCase {
         do {
             _ = try await TranslationService.translate(text: "test", overrideConfig: TranslationProviderConfig())
             XCTFail("An empty model configuration must not use another provider")
+        } catch TranslationService.TranslationError.missingEndpoint {
+            return
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("未配置翻译服务地址"))
+            XCTFail("Expected a missing endpoint error, got \(error)")
         }
     }
 

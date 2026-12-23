@@ -57,11 +57,14 @@ enum TranslationService {
 
     enum TranslationError: LocalizedError {
         case emptyText
+        case missingEndpoint
         case networkFailed(String)
 
         var errorDescription: String? {
             switch self {
             case .emptyText:            return L10n.t("No text to translate", zh: "未识别到可翻译的文字")
+            case .missingEndpoint:
+                return L10n.t("Translation request failed. No translation endpoint configured", zh: "翻译请求失败：未配置翻译服务地址")
             case .networkFailed(let m): return L10n.t("Translation request failed. \(m)", zh: "翻译请求失败：\(m)")
             }
         }
@@ -423,7 +426,7 @@ enum TranslationService {
             )
         }
 
-        throw TranslationError.networkFailed(L10n.t("No translation endpoint configured", zh: "未配置翻译服务地址"))
+        throw TranslationError.missingEndpoint
     }
 
     static func googleTranslation(text: String, target: TargetLanguage) async throws -> TranslationResult {
