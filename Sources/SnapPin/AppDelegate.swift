@@ -69,18 +69,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            if let img = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "PeekatShot") {
-                img.isTemplate = true
-                button.image = img
-            } else {
-                button.title = "PS"
-            }
+            let icon = makePeekatStatusBarIcon()
+            icon.isTemplate = true
+            button.image = icon
             button.toolTip = L10n.t("PeekatShot — Capture, Pin, Translate & Ask AI", zh: "PeekatShot — 截屏、贴图、翻译与 AI 助手")
         }
 
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+    }
+
+    /// 绘制 PeekatShot 专属菜单栏单色模板图标（极简圆角取景框 + 贴底探头猫鼬剪影，去除微小噪点，与系统菜单栏图标保持同等视觉分量）
+    private func makePeekatStatusBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+
+            // 1. 统一外框：圆角取景框（视觉高度 15pt，与系统控制中心 / OpenAI 等菜单栏图标对齐）
+            let frameRect = CGRect(x: 1.75, y: 1.75, width: 14.5, height: 14.5)
+            let framePath = CGPath(roundedRect: frameRect, cornerWidth: 4.0, cornerHeight: 4.0, transform: nil)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setLineWidth(1.65)
+            ctx.addPath(framePath)
+            ctx.strokePath()
+
+            // 2. 在圆角框内部裁剪，让探头剪影与底边浑然一体（无悬空脖子）
+            ctx.saveGState()
+            ctx.addPath(framePath)
+            ctx.clip()
+
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.saveGState()
+            ctx.translateBy(x: 9.0, y: 5.2)
+            ctx.rotate(by: -0.07)
+
+            // 左右圆润小耳（紧贴头侧）
+            ctx.fillEllipse(in: CGRect(x: -5.2, y: 2.3, width: 2.6, height: 3.0))
+            ctx.fillEllipse(in: CGRect(x: 2.6, y: 2.3, width: 2.6, height: 3.0))
+
+            // 头身一体剪影（直接延伸到底边外，被 framePath 干净裁齐）
+            let headPath = CGMutablePath()
+            headPath.move(to: CGPoint(x: -4.4, y: -5.0))
+            headPath.addCurve(
+                to: CGPoint(x: 0.0, y: 6.1),
+                control1: CGPoint(x: -4.8, y: 2.4),
+                control2: CGPoint(x: -3.2, y: 6.1)
+            )
+            headPath.addCurve(
+                to: CGPoint(x: 4.4, y: -5.0),
+                control1: CGPoint(x: 3.2, y: 6.1),
+                control2: CGPoint(x: 4.8, y: 2.4)
+            )
+            headPath.closeSubpath()
+            ctx.addPath(headPath)
+            ctx.fillPath()
+
+            // 两枚干净利落的纯镂空大圆眼（18pt 下最清晰耐看，不糊成一团）
+            ctx.setBlendMode(.clear)
+            ctx.fillEllipse(in: CGRect(x: -2.75, y: 1.55, width: 2.0, height: 2.2))
+            ctx.fillEllipse(in: CGRect(x: 0.75, y: 1.55, width: 2.0, height: 2.2))
+
+            ctx.restoreGState()
+            ctx.restoreGState()
+
+            return true
+        }
+        img.isTemplate = true
+        return img
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
