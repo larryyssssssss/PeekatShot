@@ -269,7 +269,7 @@ final class SnapPinCoreTests: XCTestCase {
     func testStrokeSmartSnapperFullVsPartialAndCurve() {
         let lineRect = CGRect(x: 100, y: 200, width: 400, height: 22)
 
-        // 1. 歪斜覆盖整行 (> 72%) 的荧光笔 → 自动对齐整行起止与中线
+        // 1. 歪斜覆盖整行 (> 72%) 的荧光笔 → 自动对齐整行起止，覆盖字的下方 3/4
         let fullWobbly = AnnotationItem(
             tool: .highlighter,
             color: RGBAColor(r: 255, g: 204, b: 0),
@@ -286,9 +286,9 @@ final class SnapPinCoreTests: XCTestCase {
         XCTAssertEqual(fullRes.item.points.count, 2)
         XCTAssertEqual(fullRes.item.startPoint.x, 100, accuracy: 0.5)
         XCTAssertEqual(fullRes.item.endPoint.x, 500, accuracy: 0.5)
-        XCTAssertEqual(fullRes.item.startPoint.y, lineRect.midY, accuracy: 0.5)
+        XCTAssertEqual(fullRes.item.horizontalMarker, CGRect(x: 100, y: 205.5, width: 400, height: 16.5))
 
-        // 2. 只标前半句 (< 72%) 的荧光笔 → 仅水平拉直+纵向居中，严格保留局部起止 X！
+        // 2. 只标前半句 (< 72%) 的荧光笔 → 同样覆盖下方 3/4，保留局部起止 X
         let partialWobbly = AnnotationItem(
             tool: .highlighter,
             color: RGBAColor(r: 255, g: 204, b: 0),
@@ -303,7 +303,7 @@ final class SnapPinCoreTests: XCTestCase {
         XCTAssertTrue(partialRes.didSnapToTextLine)
         XCTAssertEqual(partialRes.item.startPoint.x, 140, accuracy: 0.5)
         XCTAssertEqual(partialRes.item.endPoint.x, 280, accuracy: 0.5)
-        XCTAssertEqual(partialRes.item.startPoint.y, lineRect.midY, accuracy: 0.5)
+        XCTAssertEqual(partialRes.item.horizontalMarker, CGRect(x: 140, y: 205.5, width: 140, height: 16.5))
 
         // 3. 明显曲线/圆弧 → 绝不误拉直
         let curve = AnnotationItem(
@@ -373,7 +373,7 @@ final class SnapPinCoreTests: XCTestCase {
         // 同色二次延伸标记（180..295）应自动合并为单条（50..295），防止叠黑
         let doc = AnnotationDocument()
         doc.addOrMergeSameColorHighlighter(snapped.item)
-        let secondSameColor = AnnotationItem(
+        var secondSameColor = AnnotationItem(
             tool: .highlighter,
             color: RGBAColor(r: 255, g: 220, b: 0),
             lineWidth: 4,
@@ -381,6 +381,8 @@ final class SnapPinCoreTests: XCTestCase {
             endPoint: CGPoint(x: 295, y: 111),
             points: [CGPoint(x: 180, y: 111), CGPoint(x: 295, y: 111)]
         )
+        secondSameColor.isTextHighlight = true
+        secondSameColor.setHorizontalMarker(CGRect(x: 180, y: 105.5, width: 115, height: 16.5))
         doc.addOrMergeSameColorHighlighter(secondSameColor)
         XCTAssertEqual(doc.items.count, 1)
         XCTAssertEqual(doc.items[0].startPoint.x, 50, accuracy: 2.0)

@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work="$PWD/build/native-guide"
+app="$work/PeekatShot Guide.app"
+resources="$app/Contents/Resources"
+mkdir -p "$resources" "$app/Contents/MacOS"
+python3 scripts/guide_sources.py
+args=(--package-path "$work/package" --scratch-path "$work/native-swift" -Xswiftc -DNATIVE_GUIDE)
+swift build "${args[@]}" --product SnapPin
+bin=$(swift build "${args[@]}" --show-bin-path)
+cp "$bin/SnapPin" "$work/Guide.new"
+mv "$work/Guide.new" "$app/Contents/MacOS/PeekatGuide"
+cp docs/features.js "$resources/"
+cp -R Sources/SnapPinCore/MosaicStickers Sources/SnapPin/ToolbarIcons "$resources/"
+cp Resources/PeekatIcon.png "$resources/"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.peekatshot.NativeGuide</string>
+<key>CFBundleName</key><string>PeekatShot Guide</string>
+<key>CFBundleExecutable</key><string>PeekatGuide</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+codesign --force --sign - "$app"
+if [[ "${1:-}" == "--verify" ]]; then
+  "$app/Contents/MacOS/PeekatGuide" --verify "$work/preview.png"
+else
+  open -n "$app"
+fi

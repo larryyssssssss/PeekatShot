@@ -99,6 +99,49 @@ enum OCRService {
         }
     }
 
+    static func annotationTextLineRects(in image: CGImage) async throws -> [CGRect] {
+        // Fast Vision recognition can omit CJK rows or return only part of the line.
+        let boxes = try await recognizeTextBoxes(in: image)
+        try Task.checkCancellation()
+        return await Task.detached(priority: .userInitiated) {
+            let size = CGSize(width: image.width, height: image.height)
+            let bounds = CGRect(origin: .zero, size: size)
+            let scale = CGAffineTransform(scaleX: size.width, y: size.height)
+            return boxes.map { box in
+                let rect = box.normalizedRect.applying(scale).integral.intersection(bounds)
+                guard rect.width >= 6, rect.height >= 8, let crop = image.cropping(to: rect),
+                      let pixels = PixelBuffer(cgImage: crop),
+                      let ink = textInkRows(in: pixels) else { return box.normalizedRect }
+                return CGRect(x: box.normalizedRect.minX, y: (rect.minY + CGFloat(ink.lowerBound)) / size.height,
+                              width: box.normalizedRect.width, height: CGFloat(ink.count) / size.height)
+            }
+        }.value
+    }
+
+    private static func textInkRows(in pixels: PixelBuffer) -> Range<Int>? {
+        // Horizontal contrast isolates glyphs on light and dark backgrounds alike.
+        let step = max(1, pixels.width / 320)
+        let rows = (0..<pixels.height).map { y in
+            var edges = 0
+            var previous = pixels.colorAt(x: 0, y: y)
+            for x in stride(from: step, to: pixels.width, by: step) {
+                let color = pixels.colorAt(x: x, y: y)
+                let contrast = max(abs(Int(color.r) - Int(previous.r)),
+                                   abs(Int(color.g) - Int(previous.g)),
+                                   abs(Int(color.b) - Int(previous.b)))
+                if contrast >= 45 { edges += 1 }
+                previous = color
+            }
+            return edges
+        }
+
+        let minimum = max(2, (rows.max() ?? 0) / 5)
+        guard let top = rows.firstIndex(where: { $0 >= minimum }),
+              let bottom = rows.lastIndex(where: { $0 >= minimum }),
+              bottom - top + 1 >= pixels.height / 2 else { return nil }
+        return top..<(bottom + 1)
+    }
+
     /// 自动检测图片中的敏感信息（按用户已启用的隐私类别与自定义词过滤），返回精确子串的归一化左上角矩形
     static func detectSensitiveNormalizedRects(
         in cgImage: CGImage,

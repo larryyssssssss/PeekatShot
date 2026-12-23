@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>PeekatShot 交互功能档案</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px/1.65 -apple-system,
+        BlinkMacSystemFont,
+        "PingFang SC",
+        sans-serif;
+      color: #1c3436;
+      --green: #006b5b;
+      --line: #dfe6e5;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 7px;
+      padding: 6px 11px;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      transition: 0.12s;
+    }
+    button:hover,
+    button.active {
+      background: #e2f4ef;
+      color: var(--green);
+      border-color: #82c7b5;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    header,
+    .bar,
+    .tools,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 12px 22px;
+      border-bottom: 1px solid var(--line);
+      min-height: 64px;
+    }
+    header strong {
+      font-size: 18px;
+      letter-spacing: -0.5px;
+    }
+    header i {
+      background: #036558;
+      color: white;
+      border-radius: 10px;
+      font: 24px/35px monospace;
+      width: 35px;
+      text-align: center;
+    }
+    small,
+    .muted {
+      color: #63797b;
+      font-size: 12px;
+    }
+    .space {
+      flex: 1;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 216px minmax(0, 1fr) clamp(310px, 25vw, 415px);
+      height: calc(100dvh - 64px);
+    }
+    nav,
+    aside,
+    article {
+      overflow: auto;
+      scrollbar-width: thin;
+    }
+    nav {
+      padding: 17px 12px;
+    }
+    nav input {
+      width: 100%;
+      background: #f6f9f8;
+    }
+    nav small {
+      display: block;
+      margin: 19px 10px 6px;
+      font-weight: 600;
+      letter-spacing: 1px;
+    }
+    nav button {
+      display: block;
+      text-align: left;
+      width: 100%;
+      border: 0;
+      padding: 7px 10px;
+      margin: 1px 0;
+    }
+    nav button.active {
+      font-weight: 600;
+    }
+    nav span {
+      float: right;
+      font-size: 12px;
+      color: #658280;
+    }
+    nav details {
+      padding-left: 15px;
+      font-size: 13px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      padding: 8px 0;
+    }
+    article {
+      background:
+        radial-gradient(#cfdcda 0.75px, transparent 0.85px) 0 0/16px 16px,
+        #f1f5f4;
+      border-inline: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+    }
+    .bar {
+      background: #fbfcfc;
+      border-bottom: 1px solid var(--line);
+      padding: 12px 18px;
+    }
+    .bar button {
+      font-size: 12px;
+    }
+    #stage {
+      width: min(94%, 880px);
+      margin: auto;
+      padding: 24px 0;
+    }
+    #window {
+      background: white;
+      box-shadow:
+        0 17px 40px #19363214,
+        0 2px 6px #1936320e;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid #d6e1de;
+    }
+    .title {
+      text-align: center;
+      background: #fafbfb;
+      padding: 11px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .title:before {
+      content: "● ● ●";
+      float: left;
+      color: #b1c5c0;
+      letter-spacing: 1px;
+    }
+    .title:after {
+      content: "";
+      float: right;
+      width: 42px;
+    }
+    #scene {
+      overflow: hidden;
+      background: #e4eeeb;
+      text-align: center;
+    }
+    canvas {
+      width: 100%;
+      touch-action: none;
+      display: block;
+      cursor: crosshair;
+    }
+    #scene:not(:empty) {
+      padding: 16px;
+    }
+    #scene textarea {
+      width: 100%;
+      min-height: 105px;
+      padding: 14px;
+    }
+    #scene input {
+      margin: 5px;
+    }
+    #scene p {
+      white-space: pre-wrap;
+    }
+    #scene img {
+      width: 38%;
+      border-radius: 5px;
+    }
+    .tools {
+      justify-content: center;
+      padding: 14px;
+      gap: 6px;
+    }
+    .tools button {
+      font-size: 13px;
+      padding: 6px 9px;
+    }
+    .tools button.active,
+    .solid {
+      color: white;
+      background: var(--green);
+      border-color: var(--green);
+    }
+    #options {
+      background: #f5f8f8;
+      padding: 9px;
+      justify-content: center;
+      font-size: 12px;
+    }
+    #options:empty {
+      display: none;
+    }
+    #options input {
+      padding: 2px;
+    }
+    #options .active {
+      color: white;
+      background: var(--green);
+      border-color: var(--green);
+    }
+    .mosaic-controls {
+      justify-content: center;
+    }
+    .mosaic-controls button,
+    .mosaic-picker button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 32px;
+      padding: 3px 5px;
+    }
+    .mosaic-swatch {
+      width: 25px;
+      height: 25px;
+      border-radius: 5px;
+      padding: 2px;
+    }
+    .mosaic-size {
+      width: 30px;
+    }
+    .mosaic-size span {
+      width: var(--dot);
+      height: var(--dot);
+      border-radius: 2px;
+      background: currentColor;
+    }
+    .mosaic-picker {
+      display: grid;
+      grid-template-columns: repeat(5, 36px);
+      gap: 4px;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    #options:has(.mosaic-picker) {
+      flex-direction: column;
+    }
+    #message {
+      text-align: center;
+      font-size: 13px;
+      margin: 15px 0 0;
+      color: #13695f;
+      min-height: 23px;
+    }
+    footer {
+      text-align: center;
+      padding: 12px;
+      color: #596f70;
+      font-size: 12px;
+    }
+    aside {
+      padding: 23px;
+      background: white;
+    }
+    h1 {
+      font-size: 24px;
+      line-height: 1.35;
+      margin: 10px 0;
+    }
+    h3 {
+      font-size: 14px;
+      margin: 22px 0 6px;
+    }
+    p {
+      margin: 6px 0 12px;
+    }
+    aside p {
+      color: #43595b;
+      line-height: 1.85;
+    }
+    aside details {
+      border-top: 1px solid var(--line);
+      margin-top: 20px;
+      padding-top: 8px;
+    }
+    aside b {
+      color: var(--green);
+    }
+    code {
+      font-size: 12px;
+      color: #557377;
+      overflow-wrap: anywhere;
+    }
+    del {
+      color: #95625b;
+    }
+    dialog {
+      max-width: 92vw;
+      border: 0;
+      border-radius: 14px;
+    }
+    dialog img {
+      display: block;
+      max-width: 85vw;
+      max-height: 78vh;
+      margin-top: 12px;
+    }
+    dialog::backdrop {
+      background: #13252a99;
+    }
+    .wide main {
+      grid-template-columns: 1fr;
+    }
+    .wide nav,
+    .wide aside {
+      display: none;
+    }
+    #log button {
+      width: 100%;
+      text-align: left;
+      margin-bottom: 7px;
+    }
+    #log {
+      max-width: 580px;
+    }
+    #log del {
+      display: block;
+    }
+    pre {
+      overflow: auto;
+      text-align: left;
+    }
+    input[type="range"] {
+      max-width: 100px;
+      accent-color: var(--green);
+    }
+    @media (max-width: 1060px) {
+      main {
+        grid-template-columns: 175px minmax(0, 1fr) 275px;
+      }
+      aside {
+        padding: 15px;
+      }
+    }
+    @media (max-width: 830px) {
+      main {
+        display: block;
+        height: auto;
+      }
+      nav {
+        max-height: 190px;
+      }
+      header {
+        padding: 9px;
+      }
+      article {
+        border: 0;
+      }
+      aside {
+        padding: 24px;
+      }
+      #stage {
+        padding: 12px 0;
+      }
+    }
+
+    @media (min-width: 681px) and (max-width: 830px) {
+      main {
+        display: grid;
+        grid-template-columns: 142px minmax(0, 1fr) 200px;
+        height: calc(100dvh - 64px);
+      }
+      nav {
+        max-height: none;
+        padding: 8px 4px;
+      }
+      aside {
+        padding: 12px;
+      }
+      body {
+        font-size: 12px;
+      }
+      h1 {
+        font-size: 18px;
+      }
+      h3 {
+        margin-top: 12px;
+      }
+      .bar {
+        padding: 7px;
+        gap: 5px;
+      }
+      .bar button,
+      .tools button {
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+      .tools {
+        padding: 8px;
+        gap: 4px;
+      }
+    }
+    @media (max-width: 680px) {
+      nav {
+        max-height: 108px;
+        padding: 6px;
+      }
+      nav small {
+        margin: 5px;
+      }
+      nav input {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+      header small {
+        display: none;
+      }
+      header {
+        font-size: 12px;
+        gap: 4px;
+      }
+      header strong {
+        font-size: 14px;
+      }
+      .tools button {
+        font-size: 12px;
+        padding: 5px;
+      }
+      .bar {
+        padding: 7px;
+      }
+      .tools {
+        padding: 9px;
+      }
+      #stage {
+        width: 97%;
+      }
+    }
+    #scene {
+      max-height: 52vh;
+      overflow: auto;
+    }
+    #scene canvas {
+      max-width: 88vh;
+    }
+    #art {
+      margin: auto;
+    }
+    #tiles img {
+      min-width: 0;
+    }
+    #window:has(#art) {
+      overflow: visible;
+    }
+    #scene:has(#art) {
+      overflow: auto;
+    }
+    #frame {
+      overflow: hidden;
+    }
+    nav button.active {
+      box-shadow: inset 3px 0 var(--green);
+    }
+  </style>
+  <header>
+    <i>⌗</i><strong>PeekatShot</strong>　功能档案<span class="space"></span
+    ><small>开发中 · 最近标签 v1.1.10</small
+    ><button id="timeline">变更记录</button
+    ><button id="mode" class="solid">专注体验</button>
+  </header>
+  <main>
+    <nav>
+      <input
+        id="search"
+        type="search"
+        placeholder="搜索页面或按钮"
+        aria-label="搜索页面或按钮"
+      />
+      <div id="list"></div>
+    </nav>
+    <article>
+      <div class="bar">
+        <button id="back">← 返回</button><b id="crumb"></b
+        ><span class="space"></span><button id="photo">真机截图</button
+        ><button id="reset">重置示例</button>
+      </div>
+      <div id="stage">
+        <div id="window">
+          <div class="title" id="heading"></div>
+          <div id="scene"></div>
+          <div class="tools" id="buttons"></div>
+          <div class="row" id="options"></div>
+        </div>
+        <div id="message" role="status"></div>
+      </div>
+      <footer>
+        本地交互演示 · 使用虚构示例，不读取屏幕、不改系统设置、不发出请求
+      </footer>
+    </article>
+    <aside id="info"></aside>
+  </main>
+  <dialog id="modal">
+    <button onclick="this.parentElement.close()">关闭 ×</button>
+    <div id="content"></div>
+  </dialog>
+  <script src="features.js"></script>
+  <script src="guide.js"></script>
+</html>

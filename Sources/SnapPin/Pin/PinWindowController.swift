@@ -7,7 +7,7 @@ import SnapPinCore
 /// - 拖拽移动、顺时针旋转 90°、水平/垂直翻转、缩略图折叠、鼠标穿透
 /// - ⌘C 复制、⌘S 保存、O 离线 OCR 识别、Esc/双击关闭
 @MainActor
-final class PinWindowController: NSWindowController {
+final class PinWindowController: NSWindowController, NSWindowDelegate {
     private var currentCGImage: CGImage
     private let baseLogicalSize: CGSize
     private var zoomScale: CGFloat = 1.0
@@ -22,6 +22,8 @@ final class PinWindowController: NSWindowController {
 
     private let onClosed: (PinWindowController) -> Void
     private var pinView: PinContentView!
+    private var actionsPanel: NSPanel?
+    private var pendingActionsHide: DispatchWorkItem?
 
     init(cgImage: CGImage, initialFrame: CGRect, onClosed: @escaping (PinWindowController) -> Void) {
         self.currentCGImage = cgImage
@@ -49,6 +51,7 @@ final class PinWindowController: NSWindowController {
         content.controller = self
         panel.contentView = content
         self.pinView = content
+        panel.delegate = self
         panel.setFrame(initialFrame, display: true)
     }
 
@@ -56,9 +59,112 @@ final class PinWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError() }
 
     func closePin() {
+        hideActions()
         window?.orderOut(nil)
         window?.close()
         onClosed(self)
+    }
+
+    func setPinVisible(_ visible: Bool) {
+        if visible {
+            window?.orderFrontRegardless()
+        } else {
+            hideActions()
+            window?.orderOut(nil)
+        }
+    }
+
+    var visibleActionsWindowNumber: Int? {
+        guard let actionsPanel, actionsPanel.isVisible else { return nil }
+        return actionsPanel.windowNumber
+    }
+
+    func refreshActions() {
+        guard let pin = window, pin.isVisible, !isThumbnailMode, !isClickThrough else {
+            hideActions()
+            return
+        }
+        let bar = pinView.activeActions
+        let size = bar.fittingSize
+        guard let screen = pin.screen,
+              let frame = Self.actionsFrame(size: size, outside: pin.frame, within: screen.visibleFrame) else {
+            hideActions()
+            return
+        }
+
+        let panel: NSPanel
+        if let existing = actionsPanel {
+            panel = existing
+        } else {
+            panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.level = pin.level
+            panel.hasShadow = false
+            panel.hidesOnDeactivate = false
+            panel.isExcludedFromWindowsMenu = true
+            panel.collectionBehavior = pin.collectionBehavior
+            panel.contentView = PinActionsHost(
+                onEnter: { [weak self] in self?.pendingActionsHide?.cancel() },
+                onExit: { [weak self] in self?.scheduleActionsHide() }
+            )
+            actionsPanel = panel
+        }
+        guard let host = panel.contentView as? PinActionsHost else { return }
+        host.show(bar, size: size)
+        panel.setFrame(frame, display: true)
+        if panel.parent == nil {
+            pin.addChildWindow(panel, ordered: .above)
+        }
+        panel.orderFront(nil)
+    }
+
+    func pinHoverChanged(_ isHovering: Bool) {
+        if isHovering {
+            pendingActionsHide?.cancel()
+            refreshActions()
+        } else {
+            scheduleActionsHide()
+        }
+    }
+
+    private func scheduleActionsHide() {
+        pendingActionsHide?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.hideActions() }
+        pendingActionsHide = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
+    }
+
+    private func hideActions() {
+        pendingActionsHide?.cancel()
+        pendingActionsHide = nil
+        if let panel = actionsPanel {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
+    }
+
+    private func keepActionsAligned() {
+        if actionsPanel?.isVisible == true { refreshActions() }
+    }
+
+    func windowDidMove(_ notification: Notification) { keepActionsAligned() }
+    func windowDidResize(_ notification: Notification) { keepActionsAligned() }
+    func windowDidChangeScreen(_ notification: Notification) { keepActionsAligned() }
+
+    static func actionsFrame(size: CGSize, outside pin: CGRect, within screen: CGRect) -> CGRect? {
+        guard size.width > 0, size.height > 0,
+              size.width <= screen.width, size.height <= screen.height else { return nil }
+        let gap: CGFloat = 4
+        let x = min(max(pin.maxX - size.width, screen.minX), screen.maxX - size.width)
+        let y = min(max(pin.minY, screen.minY), screen.maxY - size.height)
+        let origins = [
+            CGPoint(x: x, y: pin.minY - gap - size.height),
+            CGPoint(x: x, y: pin.maxY + gap),
+            CGPoint(x: pin.maxX + gap, y: y),
+            CGPoint(x: pin.minX - gap - size.width, y: y)
+        ]
+        return origins.map { CGRect(origin: $0, size: size) }.first { screen.contains($0) }
     }
 
     // MARK: - Zoom & Opacity
@@ -160,6 +266,7 @@ final class PinWindowController: NSWindowController {
         guard let win = window else { return }
         isThumbnailMode.toggle()
         if isThumbnailMode {
+            hideActions()
             frameBeforeThumbnail = win.frame
             let thumbSize: CGFloat = 76
             let newOrigin = NSPoint(x: win.frame.minX, y: win.frame.maxY - thumbSize)
@@ -176,6 +283,7 @@ final class PinWindowController: NSWindowController {
         isClickThrough = enabled
         window?.ignoresMouseEvents = enabled
         if enabled {
+            hideActions()
             ToastHUD.shared.show(L10n.t("Click-through enabled. Restore interaction in the menu bar.", zh: "已开启鼠标穿透（可在菜单栏恢复）"), symbol: "cursorarrow.rays", accent: .systemBlue, duration: 2.2)
         }
     }
@@ -229,7 +337,11 @@ final class PinWindowController: NSWindowController {
 
     func openAnnotationEditor() {
         let anchor = window?.frame ?? CGRect(x: 200, y: 200, width: 480, height: 320)
-        let editor = PinAnnotationWindowController(cgImage: currentCGImage, anchorFrame: anchor) { [weak self] updated in
+        let project = EditableCapture.draft(currentCGImage)
+        hideActions()
+        let editor = PinAnnotationWindowController(
+            cgImage: project?.base ?? currentCGImage, anchorFrame: anchor, items: project?.items ?? []
+        ) { [weak self] updated in
             guard let self else { return }
             self.currentCGImage = updated
             self.cachedOCRBoxes = nil
@@ -444,6 +556,33 @@ private final class PinPanel: NSPanel {
 }
 
 @MainActor
+private final class PinActionsHost: NSView {
+    private let onEnter: () -> Void
+    private let onExit: () -> Void
+
+    init(onEnter: @escaping () -> Void, onExit: @escaping () -> Void) {
+        self.onEnter = onEnter
+        self.onExit = onExit
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ bar: NSStackView, size: CGSize) {
+        if bar.superview !== self {
+            subviews = []
+            addSubview(bar)
+        }
+        bar.frame = CGRect(origin: .zero, size: size)
+    }
+
+    override func mouseEntered(with event: NSEvent) { onEnter() }
+    override func mouseExited(with event: NSEvent) { onExit() }
+}
+
+@MainActor
 private final class PinContentView: NSView {
     weak var controller: PinWindowController?
     private var cgImage: CGImage
@@ -462,6 +601,7 @@ private final class PinContentView: NSView {
     private let selectionActionBar = NSStackView()
     private var isHovering: Bool = false
     private var trackingArea: NSTrackingArea?
+    var activeActions: NSStackView { selectionActionBar.isHidden ? hoverQuickBar : selectionActionBar }
 
     // 沉浸式划词模式状态
     private var textSelectActive: Bool = false
@@ -483,6 +623,7 @@ private final class PinContentView: NSView {
         selectionActionBar.isHidden = true
         hoverSelectButton?.title = L10n.t("Exit", zh: "退出")
         hoverSelectButton?.layer?.backgroundColor = NSColor.systemCyan.withAlphaComponent(0.85).cgColor
+        if isHovering || controller?.visibleActionsWindowNumber != nil { controller?.refreshActions() }
         NSCursor.iBeam.set()
         needsDisplay = true
     }
@@ -495,6 +636,7 @@ private final class PinContentView: NSView {
         selectionActionBar.isHidden = true
         hoverSelectButton?.title = L10n.t("Select Text", zh: "划词")
         hoverSelectButton?.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        if isHovering || controller?.visibleActionsWindowNumber != nil { controller?.refreshActions() }
         NSCursor.arrow.set()
         needsDisplay = true
     }
@@ -548,7 +690,7 @@ private final class PinContentView: NSView {
         badgeLabel.alphaValue = 0
         addSubview(badgeLabel)
 
-        // 悬停右下角微操作条（让贴图划词 / 原地翻译 / 二次标注一目了然）
+        // 操作条由贴图外部的子面板承载。
         hoverQuickBar.orientation = .horizontal
         hoverQuickBar.spacing = 4
         hoverQuickBar.edgeInsets = NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
@@ -557,8 +699,6 @@ private final class PinContentView: NSView {
         hoverQuickBar.layer?.cornerRadius = 7
         hoverQuickBar.layer?.borderWidth = 0.6
         hoverQuickBar.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
-        hoverQuickBar.alphaValue = 0
-        hoverQuickBar.translatesAutoresizingMaskIntoConstraints = false
 
         let selectBtn = makePinQuickBtn(L10n.t("Select Text", zh: "划词")) { [weak self] in self?.controller?.toggleTextSelectionMode() }
         self.hoverSelectButton = selectBtn
@@ -574,14 +714,7 @@ private final class PinContentView: NSView {
         hoverQuickBar.addArrangedSubview(selectBtn)
         hoverQuickBar.addArrangedSubview(transBtn)
         hoverQuickBar.addArrangedSubview(editBtn)
-        addSubview(hoverQuickBar)
-
-        NSLayoutConstraint.activate([
-            hoverQuickBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            hoverQuickBar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
-        ])
-
-        // 划词松手后紧贴选区弹出的 [ 复制 | 翻译 | ✕ ] 小气泡，所见即所得
+        // 划词松手后在同一面板显示针对选中文字的操作。
         selectionActionBar.orientation = .horizontal
         selectionActionBar.spacing = 4
         selectionActionBar.edgeInsets = NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
@@ -595,11 +728,13 @@ private final class PinContentView: NSView {
         let selCopyBtn = makePinQuickBtn(L10n.t("Copy", zh: "复制")) { [weak self] in
             _ = self?.copySelectedOCRTextIfAny()
             self?.selectionActionBar.isHidden = true
+            self?.controller?.refreshActions()
         }
         selCopyBtn.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.9).cgColor
         let selTransBtn = makePinQuickBtn(L10n.t("Translate", zh: "翻译")) { [weak self] in
             guard let self, let text = self.selectedOCRText() else { return }
             self.selectionActionBar.isHidden = true
+            self.controller?.refreshActions()
             self.controller?.translateSelectedText(text)
         }
         selTransBtn.layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(0.9).cgColor
@@ -609,33 +744,11 @@ private final class PinContentView: NSView {
         selectionActionBar.addArrangedSubview(selCopyBtn)
         selectionActionBar.addArrangedSubview(selTransBtn)
         selectionActionBar.addArrangedSubview(selExitBtn)
-        addSubview(selectionActionBar)
     }
 
-    private func positionSelectionActionBar() {
-        guard textSelectActive, !selectedBoxIndices.isEmpty else {
-            selectionActionBar.isHidden = true
-            return
-        }
-        var unionRect = CGRect.null
-        for idx in selectedBoxIndices {
-            unionRect = unionRect.union(viewRect(for: ocrBoxes[idx]))
-        }
-        guard !unionRect.isNull else {
-            selectionActionBar.isHidden = true
-            return
-        }
-        let barW = selectionActionBar.fittingSize.width
-        let barH: CGFloat = 28
-        var x = unionRect.midX - barW / 2
-        x = min(max(x, 6), max(bounds.width - barW - 6, 6))
-        // PinContentView 原点在左下角，优先显示在选中文字上方，放不下则放下方
-        var y = unionRect.maxY + 6
-        if y + barH > bounds.height - 6 {
-            y = max(unionRect.minY - barH - 6, 6)
-        }
-        selectionActionBar.frame = NSRect(x: x, y: y, width: barW, height: barH)
-        selectionActionBar.isHidden = false
+    private func showSelectionActions() {
+        selectionActionBar.isHidden = !textSelectActive || selectedBoxIndices.isEmpty
+        controller?.refreshActions()
     }
 
     private func makePinQuickBtn(_ title: String, action: @escaping () -> Void) -> NSButton {
@@ -747,15 +860,13 @@ private final class PinContentView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         isHovering = true
-        if !isThumbnail && bounds.width >= 150 && bounds.height >= 64 {
-            hoverQuickBar.animator().alphaValue = 1
-        }
+        controller?.pinHoverChanged(true)
         needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovering = false
-        hoverQuickBar.animator().alphaValue = 0
+        controller?.pinHoverChanged(false)
         if activeResizeZone == nil {
             NSCursor.arrow.set()
         }
@@ -765,17 +876,11 @@ private final class PinContentView: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeKey()
         let pt = convert(event.locationInWindow, from: nil)
-        // 点击快捷按钮条时不触发画布拖动或划词
-        if hoverQuickBar.alphaValue > 0.1 && hoverQuickBar.frame.contains(pt) {
-            return
-        }
-        if !selectionActionBar.isHidden && selectionActionBar.frame.contains(pt) {
-            return
-        }
         if textSelectActive {
             dragSelectStart = pt
             dragSelectRect = CGRect(origin: pt, size: .zero)
             selectionActionBar.isHidden = true
+            controller?.refreshActions()
             if let hitIdx = ocrBoxes.indices.first(where: { viewRect(for: ocrBoxes[$0]).contains(pt) }) {
                 selectedBoxIndices = [hitIdx]
                 if event.clickCount == 2 {
@@ -867,7 +972,7 @@ private final class PinContentView: NSView {
         if textSelectActive {
             dragSelectStart = nil
             dragSelectRect = nil
-            positionSelectionActionBar()
+            showSelectionActions()
             needsDisplay = true
             return
         }

@@ -11,6 +11,8 @@ final class CaptureToolbarView: NSView {
     struct Callbacks {
         var onSelectTool: (AnnotationTool) -> Void
         var onColorChanged: (RGBAColor) -> Void
+        var onTextBackgroundChanged: (RGBAColor?) -> Void
+        var onBadgeBorderColorChanged: (RGBAColor) -> Void
         var onLineWidthChanged: (CGFloat) -> Void
         var onFilledChanged: (Bool) -> Void
         var onMosaicStyleChanged: (MosaicStyle) -> Void
@@ -34,7 +36,12 @@ final class CaptureToolbarView: NSView {
     private let callbacks: Callbacks
 
     private var selectedTool: AnnotationTool = .select
-    private var selectedColor: RGBAColor = RGBAColor(r: 255, g: 59, b: 48)
+    private var drawingTool: AnnotationTool = .select
+    private var selectedColor: RGBAColor = AnnotationTool.defaultColor
+    private var textBackgroundColor: RGBAColor?
+    private var textBackgroundWell: NSColorWell?
+    private var transparentBackgroundButton: ActionButton?
+    private var badgeBorderColor: RGBAColor?
     private var selectedLineWidth: CGFloat = 3.5
     private var isFilled: Bool = false
     private var mosaicStyle: MosaicStyle = .pixelate
@@ -51,7 +58,11 @@ final class CaptureToolbarView: NSView {
     private var customColorWell: NSColorWell?
     private var widthButtons: [(CGFloat, ActionButton)] = []
     private var fillToggleButton: ActionButton?
-    private var mosaicToggleButton: ActionButton?
+    private var shapeButtons: [AnnotationTool: ActionButton] = [:]
+    private var mosaicButtons: [MosaicStyle: ActionButton] = [:]
+    private let quickMosaicStyles: [MosaicStyle] = [.pixelate, .blur, .cat, .paw, .blossom, .star]
+    private var moreMosaicButton: ActionButton?
+    private var mosaicPopover: NSPopover?
     private var stepBadgeLabel: NSTextField?
 
     private let palette: [RGBAColor] = [
@@ -65,8 +76,6 @@ final class CaptureToolbarView: NSView {
         RGBAColor(r: 255, g: 255, b: 255), // 纯白
         RGBAColor(r: 28, g: 28, b: 30)     // 深墨
     ]
-
-    private let strokeWidths: [CGFloat] = [2.0, 3.5, 6.0, 10.0]
 
     static let tipReserveHeight: CGFloat = 30
     static let mainBarHeight: CGFloat = 48
@@ -89,7 +98,7 @@ final class CaptureToolbarView: NSView {
 
     var preferredSize: CGSize {
         let w = computedMainWidth
-        let hasSubBar = selectedTool != .select && selectedTool != .spotlight
+        let hasSubBar = selectedTool != .select
         let barsH = hasSubBar ? (Self.mainBarHeight + Self.barSpacing + Self.subBarHeight) : Self.mainBarHeight
         return CGSize(width: w, height: Self.tipReserveHeight + barsH)
     }
@@ -122,6 +131,7 @@ final class CaptureToolbarView: NSView {
         addSubview(subBarContainer)
         setupHoverTip()
         buildMainBar()
+        refreshToolHighlight()
         rebuildSubBar()
         updateLayout()
     }
@@ -175,6 +185,18 @@ final class CaptureToolbarView: NSView {
         view.appearance = NSAppearance(named: .darkAqua)
     }
 
+    private static let toolbarBadgeFontSize: CGFloat = 15
+
+    private static let woodenPencilIcon: NSImage? = {
+        let folder = "ToolbarIcons"
+        let url = Bundle.main.url(forResource: "wood-pencil", withExtension: "png", subdirectory: folder)
+            ?? Bundle.module.url(forResource: "wood-pencil", withExtension: "png", subdirectory: folder)
+        guard let url, let image = NSImage(contentsOf: url) else { return nil }
+        image.size = NSSize(width: 23, height: 23)
+        image.isTemplate = false
+        return image
+    }()
+
     private func buildMainBar() {
         let stack = NSStackView()
         stack.orientation = .horizontal
@@ -184,23 +206,27 @@ final class CaptureToolbarView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         // 按工作流 4 分区排布：① 高频标注 → ② 撤销重做 → ③ AI/扩展能力 → ④ 最终交付（最右主操作）
-        let drawingTools: [(AnnotationTool, String, String)] = [
-            (.rectangle,   "rectangle",              L10n.t("Rectangle (1)", zh: "矩形标注 (1)")),
-            (.arrow,       "arrow.up.right",         L10n.t("Arrow (3)", zh: "箭头标注 (3)")),
-            (.highlighter, "highlighter",            L10n.t("Highlighter — Snap to text lines (5)", zh: "荧光笔 — 智能对齐文字行，同色可拖拽首尾 (5)")),
-            (.pen,         "pencil.tip",             L10n.t("Pen — Hold ⌥ to draw freehand (4)", zh: "画笔 — 自动拉直/对齐文字行，按住⌥纯手绘 (4)")),
-            (.text,        "t.square",               L10n.t("Text — Double-click existing text to edit (7)", zh: "输入文字 — 双击已有文字可重编 (7)")),
-            (.mosaic,      "checkerboard.rectangle", L10n.t("Pixelate or Blur (6)", zh: "马赛克 / 高斯模糊 (6)")),
-            (.stepNumber,  "1.circle",               L10n.t("Numbered Steps (8)", zh: "序号步骤标 (8)")),
-            (.ellipse,     "circle",                 L10n.t("Ellipse (2)", zh: "椭圆标注 (2)")),
-            (.spotlight,   "sun.max.fill",           L10n.t("Spotlight (9)", zh: "聚光灯聚焦 (9)")),
-            (.ruler,       "ruler",                  L10n.t("Pixel Ruler (M)", zh: "像素标尺测量 (M)"))
+        let drawingTools: [(AnnotationTool, String, NSColor, String)] = [
+            (.rectangle, "rectangle", .systemOrange, L10n.t("Shapes · Choose rectangle or ellipse (1 / 2)", zh: "形状 · 点开切换方框或椭圆 (1 / 2)")),
+            (.arrow, "arrow.up.right", .systemOrange, L10n.t("Arrow (3)", zh: "箭头标注 (3)")),
+            (.pen, "pencil", NSColor(srgbRed: 0.84, green: 0.75, blue: 0.63, alpha: 1), L10n.t("Pen · Draw across text to underline · Hold ⌥ for freehand (4)", zh: "画笔 · 贴着文字横划可对齐 · 按住 ⌥ 自由手绘 (4)")),
+            (.highlighter, "paintbrush.fill", .systemYellow, L10n.t("Highlighter · Drag over text · Hold ⌥ for freehand (5)", zh: "荧光笔 · 可跨行标记文字 · 按住 ⌥ 自由手绘 (5)")),
+            (.text, "t.square", .systemCyan, L10n.t("Text — Double-click existing text to edit (7)", zh: "输入文字 — 双击已有文字可重编 (7)")),
+            (.mosaic, "checkerboard.rectangle", .systemPurple, L10n.t("Mosaic (6)", zh: "马赛克 (6)")),
+            (.stepNumber, "1.circle", .systemMint, L10n.t("Numbered Steps (8)", zh: "序号步骤标 (8)")),
+            (.spotlight, "sun.max.fill", .systemYellow, L10n.t("Spotlight (9)", zh: "聚光灯聚焦 (9)")),
+            (.ruler, "ruler", .systemCyan, L10n.t("Pixel Ruler (M)", zh: "像素标尺测量 (M)")),
+            (.eraser, "eraser", .systemPink, L10n.t("Erase parts of annotations (E)", zh: "橡皮擦 · 擦掉部分标注 (E)"))
         ]
 
-        for (tool, symbol, tip) in drawingTools {
-            let btn = makeIconButton(symbol: symbol, tooltip: tip, tint: .white) { [weak self] in
-                self?.toggleTool(tool)
+        for (tool, symbol, tint, tip) in drawingTools {
+            let btn = makeIconButton(symbol: symbol, tooltip: tip, tint: tint) { [weak self] in
+                self?.toggleTool(tool == .rectangle ? AppSettings.shared.lastShapeTool : tool)
             }
+            if tool == .pen, let icon = Self.woodenPencilIcon {
+                btn.image = icon
+            }
+            btn.setAccessibilityLabel(tool.label)
             toolButtons[tool] = btn
             stack.addArrangedSubview(btn)
         }
@@ -230,7 +256,7 @@ final class CaptureToolbarView: NSView {
 
         // ③ AI 与扩展能力区（问 AI / 翻译 / OCR 高频在前，滚动/录屏紧随，美化后置）
         if let onAskAI = callbacks.onAskAI {
-            let aiBtn = makeTextBadgeButton(text: "AI", tooltip: L10n.t("Ask AI about the screenshot (A)", zh: "向 AI 提问 — 发送截图并追问，支持会话清单 (A)"), tint: NSColor.systemPurple) {
+            let aiBtn = makeTextBadgeButton(text: "AI", tooltip: L10n.t("Ask AI about the screenshot (A)", zh: "向 AI 提问 — 发送截图并追问，支持会话清单 (A)"), tint: NSColor.systemPurple, fontSize: Self.toolbarBadgeFontSize) {
                 onAskAI()
             }
             stack.addArrangedSubview(aiBtn)
@@ -243,7 +269,7 @@ final class CaptureToolbarView: NSView {
             stack.addArrangedSubview(transBtn)
         }
 
-        let ocrBtn = makeTextBadgeButton(text: "OCR", tooltip: L10n.t("O OCR · ⇧O Copy text only", zh: "O 识字 / 转表格 · ⇧O 只复制文字"), tint: NSColor.systemCyan) { [weak self] in
+        let ocrBtn = makeTextBadgeButton(text: "OCR", tooltip: L10n.t("O OCR · ⇧O Copy text only", zh: "O 识字 / 转表格 · ⇧O 只复制文字"), tint: NSColor.systemCyan, fontSize: Self.toolbarBadgeFontSize) { [weak self] in
             self?.callbacks.onOCR()
         }
         let qrBtn = makeIconButton(symbol: "qrcode.viewfinder", tooltip: L10n.t("Scan QR Code or Barcode (Q)", zh: "识别二维码/条形码 (Q)"), tint: NSColor.systemTeal) { [weak self] in
@@ -303,14 +329,21 @@ final class CaptureToolbarView: NSView {
     }
 
     private func rebuildSubBar() {
+        mosaicPopover?.close()
+        mosaicPopover = nil
         subBarContainer.subviews.forEach { $0.removeFromSuperview() }
         colorButtons.removeAll()
+        customColorWell = nil
+        textBackgroundWell = nil
+        transparentBackgroundButton = nil
         widthButtons.removeAll()
         fillToggleButton = nil
-        mosaicToggleButton = nil
+        shapeButtons.removeAll()
+        mosaicButtons.removeAll()
+        moreMosaicButton = nil
         stepBadgeLabel = nil
 
-        guard selectedTool != .select && selectedTool != .spotlight else {
+        guard selectedTool != .select else {
             subBarContainer.isHidden = true
             return
         }
@@ -323,9 +356,32 @@ final class CaptureToolbarView: NSView {
         stack.edgeInsets = NSEdgeInsets(top: 5, left: 12, bottom: 5, right: 12)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        for (idx, width) in strokeWidths.enumerated() {
+        if selectedTool == .rectangle || selectedTool == .ellipse {
+            let shapes: [AnnotationTool] = [.rectangle, .ellipse]
+            for shape in shapes {
+                let title = shape == .rectangle ? L10n.t("Rectangle", zh: "方框") : shape.label
+                let button = makeIconButton(symbol: shapeSymbol(for: shape), tooltip: title, tint: .systemOrange, side: 30) { [weak self] in
+                    guard let self, self.drawingTool != shape || self.selectedTool != shape else { return }
+                    self.callbacks.onSelectTool(shape)
+                }
+                button.setAccessibilityLabel(title)
+                shapeButtons[shape] = button
+                stack.addArrangedSubview(button)
+            }
+            stack.addArrangedSubview(makeDivider(height: 18))
+        }
+
+        for (idx, width) in selectedTool.widths.enumerated() {
             let dotSize: CGFloat = CGFloat(7 + idx * 3)
-            let tip = selectedTool == .text ? L10n.t("Font size \(Int(14 + width * 2.2))", zh: "字号 \(Int(14 + width * 2.2))") : L10n.t("Stroke width \(Int(width)) pt", zh: "线条粗细 \(Int(width))pt")
+            let tip: String
+            switch selectedTool {
+            case .eraser: tip = L10n.t("Eraser diameter \(Int(width)) pt", zh: "橡皮擦直径 \(Int(width)) pt")
+            case .text: tip = L10n.t("Font size \(Int(14 + width * 2.2))", zh: "字号 \(Int(14 + width * 2.2))")
+            case .stepNumber: tip = L10n.t("Badge diameter \(Int(width * 2)) pt", zh: "序号直径 \(Int(width * 2)) pt")
+            case .mosaic: tip = L10n.t("Mosaic size \(idx + 1)", zh: "马赛克尺寸 \(idx + 1) 档")
+            case .highlighter: tip = L10n.t("Highlighter thickness \(Int(width)) pt", zh: "荧光笔宽度 \(Int(width)) pt")
+            default: tip = L10n.t("Stroke width \(width.formatted()) pt", zh: "线条粗细 \(width.formatted()) pt")
+            }
             let btn = ActionButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28), onTap: { [weak self] in
                 self?.selectedLineWidth = width
                 self?.refreshSubBarSelection()
@@ -334,6 +390,7 @@ final class CaptureToolbarView: NSView {
                 if entered { self?.showHoverTip(tip, above: button) } else { self?.hideHoverTip() }
             })
             btn.isBordered = false
+            btn.setAccessibilityLabel(tip)
             btn.wantsLayer = true
             btn.layer?.cornerRadius = 7
             btn.translatesAutoresizingMaskIntoConstraints = false
@@ -345,7 +402,7 @@ final class CaptureToolbarView: NSView {
             let dot = NSView()
             dot.wantsLayer = true
             dot.layer?.backgroundColor = NSColor.white.cgColor
-            dot.layer?.cornerRadius = dotSize / 2
+            dot.layer?.cornerRadius = selectedTool == .mosaic ? 2 : dotSize / 2
             dot.translatesAutoresizingMaskIntoConstraints = false
             btn.addSubview(dot)
             NSLayoutConstraint.activate([
@@ -358,7 +415,7 @@ final class CaptureToolbarView: NSView {
             stack.addArrangedSubview(btn)
         }
 
-        if selectedTool == .rectangle || selectedTool == .ellipse {
+        if selectedTool == .rectangle || selectedTool == .ellipse || selectedTool == .stepNumber {
             stack.addArrangedSubview(makeDivider(height: 18))
             let toggle = ActionButton(frame: .zero, onTap: { [weak self] in
                 guard let self else { return }
@@ -366,7 +423,12 @@ final class CaptureToolbarView: NSView {
                 self.refreshSubBarSelection()
                 self.callbacks.onFilledChanged(self.isFilled)
             }, onHover: { [weak self] button, entered in
-                if entered { self?.showHoverTip(L10n.t("Toggle outline or solid fill", zh: "切换空心描边 / 实心填充"), above: button) } else { self?.hideHoverTip() }
+                if entered, let self {
+                    let tip = self.selectedTool == .stepNumber
+                        ? L10n.t("Toggle badge outline", zh: "切换序号描边")
+                        : L10n.t("Toggle outline or solid fill", zh: "切换空心描边 / 实心填充")
+                    self.showHoverTip(tip, above: button)
+                } else { self?.hideHoverTip() }
             })
             toggle.isBordered = false
             toggle.wantsLayer = true
@@ -381,30 +443,26 @@ final class CaptureToolbarView: NSView {
             fillToggleButton = toggle
             stack.addArrangedSubview(toggle)
         } else if selectedTool == .mosaic {
-            stack.addArrangedSubview(makeDivider(height: 18))
-            let toggle = ActionButton(frame: .zero, onTap: { [weak self] in
-                guard let self else { return }
-                self.mosaicStyle = (self.mosaicStyle == .pixelate) ? .blur : .pixelate
-                self.refreshSubBarSelection()
-                self.callbacks.onMosaicStyleChanged(self.mosaicStyle)
-            }, onHover: { [weak self] button, entered in
-                if entered { self?.showHoverTip(L10n.t("Toggle pixelation or blur", zh: "切换像素马赛克 / 高斯模糊"), above: button) } else { self?.hideHoverTip() }
-            })
-            toggle.isBordered = false
-            toggle.wantsLayer = true
-            toggle.layer?.cornerRadius = 6
-            toggle.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
-            toggle.contentTintColor = .white
-            toggle.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                toggle.widthAnchor.constraint(equalToConstant: 76),
-                toggle.heightAnchor.constraint(equalToConstant: 26)
-            ])
-            mosaicToggleButton = toggle
-            stack.addArrangedSubview(toggle)
+            for (index, style) in quickMosaicStyles.enumerated() {
+                let button = makeIconButton(symbol: "checkerboard.rectangle", tooltip: style.label, tint: .white, side: 34) { [weak self] in
+                    self?.chooseMosaicStyle(style)
+                }
+                button.setAccessibilityLabel(style.label)
+                button.image = Self.mosaicSwatch(style)
+                mosaicButtons[style] = button
+                stack.insertArrangedSubview(button, at: index)
+            }
+            let title = L10n.t("More stickers", zh: "更多贴纸")
+            let more = makeIconButton(symbol: "ellipsis", tooltip: title, tint: .white, side: 34) { [weak self] in
+                self?.showMosaicPicker()
+            }
+            more.setAccessibilityLabel(title)
+            moreMosaicButton = more
+            stack.insertArrangedSubview(more, at: quickMosaicStyles.count)
+            stack.insertArrangedSubview(makeDivider(height: 18), at: quickMosaicStyles.count + 1)
         }
 
-        if selectedTool != .mosaic {
+        if selectedTool != .mosaic && selectedTool != .eraser {
             stack.addArrangedSubview(makeDivider(height: 18))
             for color in palette {
                 let swatch = ColorSwatchButton(color: color, onTap: { [weak self] in
@@ -432,9 +490,50 @@ final class CaptureToolbarView: NSView {
             stack.addArrangedSubview(well)
         }
 
-        if selectedTool == .stepNumber {
+        if selectedTool == .text {
             stack.addArrangedSubview(makeDivider(height: 18))
-            let badge = NSTextField(labelWithString: L10n.t("Click to place a number, or drag to add a pointer", zh: "点击放置序号（拖拽带指向尖）"))
+            let label = NSTextField(labelWithString: L10n.t("Background", zh: "底色"))
+            label.font = .systemFont(ofSize: 12)
+            label.textColor = .white
+            stack.addArrangedSubview(label)
+
+            let title = L10n.t("Clear", zh: "透明")
+            let clear = makeTextBadgeButton(text: title, tooltip: L10n.t("Transparent text background", zh: "文字底色设为透明"),
+                                            tint: .white) { [weak self] in
+                self?.setTextBackground(nil)
+            }
+            clear.setAccessibilityLabel(title)
+            transparentBackgroundButton = clear
+            stack.addArrangedSubview(clear)
+
+            let well = NSColorWell(style: .minimal)
+            well.toolTip = L10n.t("Choose a text background color", zh: "选择文字底色")
+            well.setAccessibilityLabel(well.toolTip)
+            well.target = self
+            well.action = #selector(handleTextBackgroundChanged(_:))
+            well.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                well.widthAnchor.constraint(equalToConstant: 26),
+                well.heightAnchor.constraint(equalToConstant: 26)
+            ])
+            textBackgroundWell = well
+            stack.addArrangedSubview(well)
+        }
+
+        if selectedTool == .stepNumber {
+            let rim = NSColorWell(style: .minimal)
+            rim.color = badgeBorderColor.flatMap { NSColor(cgColor: $0.cgColor) } ?? .white
+            rim.toolTip = L10n.t("Badge outline color", zh: "序号描边颜色")
+            rim.target = self
+            rim.action = #selector(handleBadgeBorderColorChanged(_:))
+            rim.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                rim.widthAnchor.constraint(equalToConstant: 26),
+                rim.heightAnchor.constraint(equalToConstant: 26)
+            ])
+            stack.addArrangedSubview(rim)
+            stack.addArrangedSubview(makeDivider(height: 18))
+            let badge = NSTextField(labelWithString: L10n.t("Next #1", zh: "下一序号 #1"))
             badge.font = NSFont.systemFont(ofSize: 12)
             badge.textColor = NSColor.white.withAlphaComponent(0.8)
             stepBadgeLabel = badge
@@ -451,25 +550,79 @@ final class CaptureToolbarView: NSView {
         refreshSubBarSelection()
     }
 
-    func setTool(_ tool: AnnotationTool, color: RGBAColor? = nil) {
+    func setTool(_ tool: AnnotationTool, color: RGBAColor = AnnotationTool.defaultColor,
+                 width: CGFloat? = nil, filled: Bool = false, style: MosaicStyle = .pixelate,
+                 borderColor: RGBAColor? = nil, textBackground: RGBAColor? = nil) {
+        if (tool == .rectangle || tool == .ellipse) && tool != drawingTool {
+            AppSettings.shared.lastShapeTool = tool
+        }
+        drawingTool = tool
+        badgeBorderColor = borderColor
+        textBackgroundColor = textBackground
+        show(tool: tool, color: color, width: width ?? tool.defaultWidth, filled: filled, style: style)
+    }
+
+    func showSelection(_ item: AnnotationItem, scale: CGFloat) {
+        badgeBorderColor = item.stepBorderColor
+        textBackgroundColor = item.textBackgroundColor
+        let width: CGFloat
+        switch item.tool {
+        case .text: width = (item.fontSize / scale - 14) / 2.2
+        case .stepNumber: width = item.badgeRadius / scale
+        case .highlighter: width = item.markerHeight / scale
+        case .mosaic: width = item.mosaicPatternSize.map { $0 / scale } ?? item.tool.defaultWidth
+        case .spotlight: width = (item.spotlightOutlineWidth ?? 1.5) / scale
+        default: width = item.lineWidth / scale
+        }
+        let color = item.tool == .spotlight && item.spotlightOutlineWidth == nil
+            ? RGBAColor(r: 255, g: 255, b: 255) : item.color
+        show(tool: item.tool, color: color, width: width,
+             filled: item.tool == .stepNumber ? item.stepBorderHidden == true : item.isFilled, style: item.mosaicStyle)
+    }
+
+    private func show(tool: AnnotationTool, color: RGBAColor, width: CGFloat, filled: Bool, style: MosaicStyle) {
         selectedTool = tool
-        if let color { selectedColor = color }
+        selectedColor = color
+        selectedLineWidth = width
+        isFilled = filled
+        mosaicStyle = style
         refreshToolHighlight()
         rebuildSubBar()
         updateLayout()
     }
 
     @objc private func handleCustomColorWellChanged(_ sender: NSColorWell) {
-        guard let srgb = sender.color.usingColorSpace(.sRGB) else { return }
-        let rgba = RGBAColor(
+        guard let rgba = rgbaColor(from: sender) else { return }
+        selectedColor = rgba
+        refreshSubBarSelection()
+        callbacks.onColorChanged(rgba)
+    }
+
+    @objc private func handleTextBackgroundChanged(_ sender: NSColorWell) {
+        guard let color = rgbaColor(from: sender) else { return }
+        setTextBackground(color)
+    }
+
+    private func setTextBackground(_ color: RGBAColor?) {
+        textBackgroundColor = color
+        refreshSubBarSelection()
+        callbacks.onTextBackgroundChanged(color)
+    }
+
+    @objc private func handleBadgeBorderColorChanged(_ sender: NSColorWell) {
+        guard let rgba = rgbaColor(from: sender) else { return }
+        badgeBorderColor = rgba
+        callbacks.onBadgeBorderColorChanged(rgba)
+    }
+
+    private func rgbaColor(from well: NSColorWell) -> RGBAColor? {
+        guard let srgb = well.color.usingColorSpace(.sRGB) else { return nil }
+        return RGBAColor(
             r: UInt8(min(max(srgb.redComponent * 255, 0), 255).rounded()),
             g: UInt8(min(max(srgb.greenComponent * 255, 0), 255).rounded()),
             b: UInt8(min(max(srgb.blueComponent * 255, 0), 255).rounded()),
             a: 255
         )
-        selectedColor = rgba
-        refreshSubBarSelection()
-        callbacks.onColorChanged(rgba)
     }
 
     func updateUndoRedo(canUndo: Bool, canRedo: Bool) {
@@ -480,26 +633,44 @@ final class CaptureToolbarView: NSView {
     }
 
     func updateNextStepNumber(_ nextNum: Int) {
-        stepBadgeLabel?.stringValue = L10n.t("Next number #\(nextNum) · Drag to add a pointer", zh: "下一序号 #\(nextNum)（拖拽带指向尖）")
+        stepBadgeLabel?.stringValue = L10n.t("Next #\(nextNum)", zh: "下一序号 #\(nextNum)")
     }
 
     private func toggleTool(_ tool: AnnotationTool) {
-        let next: AnnotationTool = (selectedTool == tool) ? .select : tool
-        setTool(next)
+        let next: AnnotationTool = (drawingTool == tool && selectedTool == tool) ? .select : tool
         callbacks.onSelectTool(next)
     }
 
+    private func shapeSymbol(for tool: AnnotationTool) -> String {
+        tool == .ellipse ? "circle" : "rectangle"
+    }
+
     private func refreshToolHighlight() {
-        for (tool, btn) in toolButtons {
-            let active = (tool == selectedTool)
-            btn.isActiveStyle = active
-            btn.layer?.backgroundColor = active
-                ? NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
-                : NSColor.clear.cgColor
+        for (tool, button) in toolButtons {
+            if tool == .rectangle {
+                let shape = selectedTool == .ellipse || selectedTool == .rectangle
+                    ? selectedTool : AppSettings.shared.lastShapeTool
+                let label = shape == .ellipse ? L10n.t("Shapes · Ellipse", zh: "形状 · 椭圆")
+                    : L10n.t("Shapes · Rectangle", zh: "形状 · 方框")
+                button.image = Self.toolbarSymbol(shapeSymbol(for: shape), label: label)
+                button.setAccessibilityLabel(label)
+            }
+            updateToolHighlight(button, selected: tool == selectedTool || (tool == .rectangle && selectedTool == .ellipse))
         }
     }
 
+    private func updateToolHighlight(_ button: ActionButton, selected: Bool) {
+        let tint = button.contentTintColor ?? .white
+        button.isActiveStyle = selected
+        button.layer?.backgroundColor = selected ? tint.withAlphaComponent(0.20).cgColor : NSColor.clear.cgColor
+        button.layer?.borderColor = tint.withAlphaComponent(0.65).cgColor
+        button.layer?.borderWidth = selected ? 1 : 0
+    }
+
     private func refreshSubBarSelection() {
+        for (shape, button) in shapeButtons {
+            updateToolHighlight(button, selected: shape == selectedTool)
+        }
         for (w, btn) in widthButtons {
             let active = abs(w - selectedLineWidth) < 0.1
             btn.isActiveStyle = active
@@ -513,15 +684,137 @@ final class CaptureToolbarView: NSView {
         if let well = customColorWell, let nsColor = NSColor(cgColor: selectedColor.cgColor) {
             well.color = nsColor
         }
+        if let well = textBackgroundWell {
+            well.color = textBackgroundColor.flatMap { NSColor(cgColor: $0.cgColor) } ?? .white
+        }
+        if let button = transparentBackgroundButton {
+            button.isActiveStyle = textBackgroundColor == nil
+            button.baseBackground = NSColor.white.withAlphaComponent(0.16)
+            button.layer?.backgroundColor = (button.isActiveStyle
+                ? NSColor.controlAccentColor.withAlphaComponent(0.85)
+                : button.baseBackground).cgColor
+        }
         if let fillBtn = fillToggleButton {
-            fillBtn.title = isFilled ? L10n.t("Solid", zh: "实心") : L10n.t("Outline", zh: "描边")
+            if selectedTool == .stepNumber {
+                fillBtn.title = isFilled ? L10n.t("No rim", zh: "无描边") : L10n.t("Rim", zh: "描边")
+            } else {
+                fillBtn.title = isFilled ? L10n.t("Solid", zh: "实心") : L10n.t("Outline", zh: "描边")
+            }
             fillBtn.layer?.backgroundColor = isFilled
                 ? NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
                 : NSColor.white.withAlphaComponent(0.16).cgColor
         }
-        if let mosaicBtn = mosaicToggleButton {
-            mosaicBtn.title = (mosaicStyle == .pixelate) ? L10n.t("Pixelate", zh: "像素块") : L10n.t("Blur", zh: "高斯模糊")
-            mosaicBtn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        for (style, button) in mosaicButtons {
+            let active = style == mosaicStyle
+            button.isActiveStyle = active
+            button.layer?.backgroundColor = active ? NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor : NSColor.clear.cgColor
+        }
+        if let more = moreMosaicButton {
+            let active = !quickMosaicStyles.contains(mosaicStyle)
+            more.isActiveStyle = active
+            more.layer?.backgroundColor = active ? NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor : NSColor.clear.cgColor
+            more.image = active ? Self.mosaicSwatch(mosaicStyle) : Self.toolbarSymbol("ellipsis", label: nil)
+            more.setAccessibilityValue(active ? mosaicStyle.label : nil)
+        }
+    }
+
+    private func chooseMosaicStyle(_ style: MosaicStyle) {
+        mosaicPopover?.close()
+        guard mosaicStyle != style else { return }
+        mosaicStyle = style
+        refreshSubBarSelection()
+        callbacks.onMosaicStyleChanged(style)
+    }
+
+    private func showMosaicPicker() {
+        guard let anchor = moreMosaicButton, anchor.window != nil else { return }
+        if mosaicPopover?.isShown == true {
+            mosaicPopover?.close()
+            return
+        }
+        hideHoverTip()
+        let styles = MosaicSticker.styles.filter { !quickMosaicStyles.contains($0) }
+        let columnCount = 5
+        let grid = NSGridView(views: stride(from: 0, to: styles.count, by: columnCount).map { start in
+            styles[start..<min(start + columnCount, styles.count)].map { style in
+                let button = ActionButton(frame: NSRect(x: 0, y: 0, width: 44, height: 38), onTap: { [weak self] in
+                    self?.chooseMosaicStyle(style)
+                })
+                button.isBordered = false
+                button.image = Self.mosaicSwatch(style)
+                button.imagePosition = .imageOnly
+                button.toolTip = style.label
+                button.setAccessibilityLabel(style.label)
+                button.wantsLayer = true
+                button.layer?.cornerRadius = 7
+                if style == mosaicStyle {
+                    button.isActiveStyle = true
+                    button.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
+                }
+                button.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    button.widthAnchor.constraint(equalToConstant: 44),
+                    button.heightAnchor.constraint(equalToConstant: 38)
+                ])
+                return button as NSView
+            }
+        })
+        grid.columnSpacing = 4
+        grid.rowSpacing = 4
+        let content = NSViewController()
+        let inset: CGFloat = 8
+        let size = grid.fittingSize
+        content.view = NSView(frame: NSRect(x: 0, y: 0, width: size.width + 2 * inset, height: size.height + 2 * inset))
+        grid.frame = NSRect(origin: CGPoint(x: inset, y: inset), size: size)
+        content.view.addSubview(grid)
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = content
+        popover.contentSize = content.view.frame.size
+        mosaicPopover = popover
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+    }
+
+    private static func mosaicSwatch(_ style: MosaicStyle) -> NSImage {
+        let size = NSSize(width: 22, height: 20)
+        if let background = MosaicSticker.background(for: style) {
+            let icon = MosaicSticker.image(for: style).map { NSImage(cgImage: $0, size: .zero) }
+            return NSImage(size: size, flipped: true) { bounds in
+                NSColor(cgColor: background)?.setFill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5).fill()
+                icon?.draw(in: bounds.insetBy(dx: 3, dy: 2), from: .zero, operation: .sourceOver,
+                           fraction: 1, respectFlipped: true, hints: nil)
+                return true
+            }
+        }
+        return NSImage(size: size, flipped: true) { bounds in
+            let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
+            NSGraphicsContext.saveGraphicsState()
+            outline.addClip()
+            if style == .pixelate {
+                let shades: [[CGFloat]] = [
+                    [0.91, 0.66, 0.82, 0.70],
+                    [0.71, 0.82, 0.63, 0.89],
+                    [0.80, 0.67, 0.87, 0.75]
+                ]
+                let cellWidth = bounds.width / 4
+                let cellHeight = bounds.height / 3
+                for (row, tones) in shades.enumerated() {
+                    for (column, tone) in tones.enumerated() {
+                        NSColor(white: tone, alpha: 1).setFill()
+                        NSRect(x: CGFloat(column) * cellWidth, y: CGFloat(row) * cellHeight,
+                               width: cellWidth, height: cellHeight + 0.5).fill()
+                    }
+                }
+            } else {
+                NSGradient(starting: NSColor(white: 0.89, alpha: 1),
+                           ending: NSColor(white: 0.65, alpha: 1))?.draw(in: bounds, angle: 35)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor(white: 1, alpha: 0.45).setStroke()
+            outline.lineWidth = 1
+            outline.stroke()
+            return true
         }
     }
 
@@ -530,7 +823,9 @@ final class CaptureToolbarView: NSView {
         frame.size = size
         mainBarContainer.frame = NSRect(x: 0, y: Self.tipReserveHeight, width: size.width, height: Self.mainBarHeight)
         if !subBarContainer.isHidden {
-            let subWidth: CGFloat = min(size.width, 620)
+            let maxWidth: CGFloat = selectedTool == .stepNumber || selectedTool == .text || !shapeButtons.isEmpty ? 720 : 620
+            let contentWidth = subBarContainer.subviews.first?.fittingSize.width ?? maxWidth
+            let subWidth = min(size.width, min(maxWidth, contentWidth))
             subBarContainer.frame = NSRect(
                 x: 0,
                 y: Self.tipReserveHeight + Self.mainBarHeight + Self.barSpacing,
@@ -540,14 +835,37 @@ final class CaptureToolbarView: NSView {
         }
     }
 
+    private static func toolbarSymbol(_ name: String, label: String?) -> NSImage? {
+        // SF Symbols share a point size, but their visible shapes have different proportions and weight.
+        let size: CGFloat
+        switch name {
+        case "translate":
+            size = 13.5
+        case "checkerboard.rectangle", "video.fill", "eye.slash.fill":
+            size = 14.5
+        case "paintbrush.fill", "pin.fill":
+            size = 15
+        case "arrow.up.right", "pencil", "xmark", "checkmark":
+            size = 19
+        case "t.square", "qrcode.viewfinder", "arrow.uturn.backward", "arrow.uturn.forward":
+            size = 17
+        default:
+            size = 16
+        }
+        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
+        return NSImage(systemSymbolName: name, accessibilityDescription: label)?
+            .withSymbolConfiguration(configuration)
+    }
+
     private func makeIconButton(
         symbol: String,
         tooltip: String,
         tint: NSColor,
         background: NSColor = .clear,
+        side: CGFloat = 36,
         action: @escaping () -> Void
     ) -> ActionButton {
-        let btn = ActionButton(frame: NSRect(x: 0, y: 0, width: 36, height: 36), onTap: action, onHover: { [weak self] button, entered in
+        let btn = ActionButton(frame: NSRect(x: 0, y: 0, width: side, height: side), onTap: action, onHover: { [weak self] button, entered in
             if entered { self?.showHoverTip(tooltip, above: button) } else { self?.hideHoverTip() }
         })
         btn.isBordered = false
@@ -555,16 +873,15 @@ final class CaptureToolbarView: NSView {
         btn.layer?.cornerRadius = 8
         btn.baseBackground = background
         btn.layer?.backgroundColor = background.cgColor
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-            btn.image = img.withSymbolConfiguration(cfg)
+        if let image = Self.toolbarSymbol(symbol, label: tooltip) {
+            btn.image = image
             btn.imagePosition = .imageOnly
             btn.contentTintColor = tint
         }
         btn.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            btn.widthAnchor.constraint(equalToConstant: 36),
-            btn.heightAnchor.constraint(equalToConstant: 36)
+            btn.widthAnchor.constraint(equalToConstant: side),
+            btn.heightAnchor.constraint(equalToConstant: side)
         ])
         return btn
     }
@@ -585,6 +902,7 @@ final class CaptureToolbarView: NSView {
         text: String,
         tooltip: String,
         tint: NSColor,
+        fontSize: CGFloat = 11.5,
         action: @escaping () -> Void
     ) -> ActionButton {
         let btn = ActionButton(
@@ -604,7 +922,7 @@ final class CaptureToolbarView: NSView {
         btn.attributedTitle = NSAttributedString(
             string: text,
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .bold),
+                .font: NSFont.systemFont(ofSize: fontSize, weight: .bold),
                 .foregroundColor: tint
             ]
         )

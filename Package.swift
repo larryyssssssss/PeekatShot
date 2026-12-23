@@ -17,12 +17,14 @@ let package = Package(
     targets: [
         .target(
             name: "SnapPinCore",
-            path: "Sources/SnapPinCore"
+            path: "Sources/SnapPinCore",
+            resources: [.copy("MosaicStickers")]
         ),
         .executableTarget(
             name: "SnapPin",
             dependencies: ["SnapPinCore"],
             path: "Sources/SnapPin",
+            resources: [.copy("ToolbarIcons")],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),

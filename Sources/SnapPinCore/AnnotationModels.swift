@@ -15,6 +15,7 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable {
     case text
     case stepNumber
     case ruler
+    case eraser
 
     public var label: String {
         switch self {
@@ -24,11 +25,12 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable {
         case .arrow:       return L10n.t("Arrow", zh: "箭头")
         case .pen:         return L10n.t("Pen", zh: "画笔")
         case .highlighter: return L10n.t("Highlighter", zh: "荧光笔")
-        case .mosaic:      return L10n.t("Pixelate or Blur", zh: "马赛克/模糊")
+        case .mosaic:      return L10n.t("Mosaic", zh: "马赛克")
         case .spotlight:   return L10n.t("Spotlight", zh: "聚光灯聚焦")
         case .text:        return L10n.t("Text", zh: "文字")
         case .stepNumber:  return L10n.t("Numbered Step", zh: "序号标")
         case .ruler:       return L10n.t("Pixel Ruler", zh: "像素标尺")
+        case .eraser:      return L10n.t("Eraser", zh: "橡皮擦")
         }
     }
 }
@@ -36,12 +38,101 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable {
 public enum MosaicStyle: String, CaseIterable, Codable, Sendable {
     case pixelate
     case blur
+    case cat
+    case paw
+    case blossom
+    case star
+    case bunny
+    case bear
+    case heart
+    case bow
+    case strawberry
+    case cherries
+    case cloud
+    case moon
+    case sparkles
+    case leaf
 
     public var label: String {
         switch self {
         case .pixelate: return L10n.t("Pixelate", zh: "像素马赛克")
-        case .blur:     return L10n.t("Blur", zh: "高斯模糊")
+        case .blur:     return L10n.t("Frosted", zh: "磨砂")
+        case .cat:      return L10n.t("Cat", zh: "猫猫")
+        case .paw:      return L10n.t("Paw prints", zh: "爪印")
+        case .blossom:  return L10n.t("Cherry blossom", zh: "樱花")
+        case .star:     return L10n.t("Star", zh: "星星")
+        case .bunny:    return L10n.t("Bunny", zh: "兔兔")
+        case .bear:     return L10n.t("Bear", zh: "小熊")
+        case .heart:    return L10n.t("Pink heart", zh: "粉心")
+        case .bow:      return L10n.t("Bow", zh: "蝴蝶结")
+        case .strawberry: return L10n.t("Strawberry", zh: "草莓")
+        case .cherries: return L10n.t("Cherries", zh: "樱桃")
+        case .cloud:    return L10n.t("Cloud", zh: "云朵")
+        case .moon:     return L10n.t("Crescent moon", zh: "月牙")
+        case .sparkles: return L10n.t("Sparkles", zh: "闪光")
+        case .leaf:     return L10n.t("Leaves", zh: "绿叶")
         }
+    }
+}
+
+public enum MarkerHandle: CaseIterable, Sendable {
+    case left, right, top, bottom
+
+    public func position(in band: CGRect) -> CGPoint {
+        switch self {
+        case .left: return CGPoint(x: band.minX, y: band.midY)
+        case .right: return CGPoint(x: band.maxX, y: band.midY)
+        case .top: return CGPoint(x: band.midX, y: band.minY)
+        case .bottom: return CGPoint(x: band.midX, y: band.maxY)
+        }
+    }
+
+    public static func hit(at point: CGPoint, band: CGRect, scale: CGFloat = 1) -> Self? {
+        let radius = 5 * scale
+        let inset = min(scale, band.height / 8, band.width / 8)
+        return allCases.compactMap { handle -> (Self, CGFloat)? in
+            switch handle {
+            case .left where point.x > band.minX + inset: return nil
+            case .right where point.x < band.maxX - inset: return nil
+            case .top where point.y > band.minY + inset: return nil
+            case .bottom where point.y < band.maxY - inset: return nil
+            default: break
+            }
+            let center = handle.position(in: band)
+            let distance = hypot(center.x - point.x, center.y - point.y)
+            return distance <= radius ? (handle, distance) : nil
+        }.min(by: { $0.1 < $1.1 })?.0
+    }
+
+    public func resize(_ band: CGRect, by delta: CGPoint, inside bounds: CGRect) -> CGRect {
+        var rect = band
+        switch self {
+        case .left:
+            rect.origin.x = min(max(band.minX + delta.x, bounds.minX), band.maxX - 3)
+            rect.size.width = band.maxX - rect.minX
+        case .right:
+            rect.size.width = max(3, min(band.maxX + delta.x, bounds.maxX) - band.minX)
+        case .top:
+            rect.origin.y = min(max(band.minY + delta.y, bounds.minY), band.maxY - 4)
+            rect.size.height = band.maxY - rect.minY
+        case .bottom:
+            rect.size.height = max(4, min(band.maxY + delta.y, bounds.maxY) - band.minY)
+        }
+        return rect
+    }
+
+    public static func draw(in context: CGContext, band: CGRect, scale: CGFloat = 1) {
+        context.saveGState()
+        context.setLineDash(phase: 0, lengths: [])
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        for handle in allCases {
+            let point = handle.position(in: band)
+            let size = 7 * scale
+            let dot = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
+            context.fillEllipse(in: dot)
+            context.strokeEllipse(in: dot)
+        }
+        context.restoreGState()
     }
 }
 
@@ -56,8 +147,18 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
     public var points: [CGPoint]
     public var text: String
     public var fontSize: CGFloat
+    public var textBackgroundColor: RGBAColor?
     public var stepNumber: Int
     public var mosaicStyle: MosaicStyle
+    public var mosaicPatternSize: CGFloat?
+    // Absent in older projects, which use the original brush-width rule.
+    public var highlighterHeight: CGFloat?
+    var isTextHighlight: Bool?
+    public var stepRadius: CGFloat?
+    public var stepBorderHidden: Bool?
+    public var stepBorderColor: RGBAColor?
+    public var spotlightOutlineWidth: CGFloat?
+    public var erasures: [AnnotationErasure]?
 
     public init(
         id: UUID = UUID(),
@@ -70,6 +171,7 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
         points: [CGPoint] = [],
         text: String = "",
         fontSize: CGFloat = 18,
+        textBackgroundColor: RGBAColor? = nil,
         stepNumber: Int = 1,
         mosaicStyle: MosaicStyle = .pixelate
     ) {
@@ -83,6 +185,7 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
         self.points = points
         self.text = text
         self.fontSize = fontSize
+        self.textBackgroundColor = textBackgroundColor
         self.stepNumber = stepNumber
         self.mosaicStyle = mosaicStyle
     }
@@ -90,25 +193,27 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
     public var boundingRect: CGRect {
         switch tool {
         case .pen, .highlighter:
+            if let band = textHighlightBand { return band }
             guard let first = points.first else { return .zero }
             var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
             for p in points {
                 minX = min(minX, p.x); maxX = max(maxX, p.x)
                 minY = min(minY, p.y); maxY = max(maxY, p.y)
             }
-            let pad = max(lineWidth, 8)
+            let pad = tool == .highlighter ? markerHeight / 2 : max(lineWidth, 8)
             return CGRect(x: minX - pad, y: minY - pad, width: max(maxX - minX + pad * 2, 16), height: max(maxY - minY + pad * 2, 16))
         case .stepNumber:
-            let r = max(12 + lineWidth * 1.8, 14)
+            let r = badgeRadius
             let circle = CGRect(x: startPoint.x - r, y: startPoint.y - r, width: r * 2, height: r * 2)
             let tail = CGRect(x: endPoint.x - 4, y: endPoint.y - 4, width: 8, height: 8)
             return circle.union(tail)
         case .text:
-            let lines = max(text.components(separatedBy: .newlines).count, 1)
-            let maxChars = max(text.components(separatedBy: .newlines).map(\.count).max() ?? 1, 1)
-            let estW = max(CGFloat(maxChars) * fontSize * 0.72, 48)
-            let estH = CGFloat(lines) * fontSize * 1.38
-            return CGRect(x: startPoint.x - 4, y: startPoint.y - 4, width: estW + 12, height: estH + 8)
+            return AnnotationTextLayout(item: self).bounds
+        case .arrow:
+            return AnnotationRenderer.arrowPath(from: startPoint, to: endPoint, lineWidth: lineWidth)?.boundingBoxOfPath
+                ?? CoordinateConverter.normalizedRect(from: startPoint, to: endPoint)
+        case .ruler:
+            return CoordinateConverter.normalizedRect(from: startPoint, to: endPoint).insetBy(dx: -7, dy: -7)
         default:
             return CoordinateConverter.normalizedRect(from: startPoint, to: endPoint)
         }
@@ -116,23 +221,36 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
 
     /// 命中检测（用于标注二次点选、拖拽与单删）
     public func hitTest(point: CGPoint, tolerance: CGFloat = 8) -> Bool {
+        guard erasures?.contains(where: { $0.path.contains(point) }) != true else { return false }
         switch tool {
-        case .select:
+        case .select, .eraser:
             return false
-        case .arrow, .ruler:
+        case .arrow:
+            let path = AnnotationRenderer.arrowPath(from: startPoint, to: endPoint, lineWidth: lineWidth)
+            return path?.contains(point) == true ||
+                Self.distanceFromPoint(point, toSegmentStart: startPoint, end: endPoint) <= tolerance
+        case .ruler:
             return Self.distanceFromPoint(point, toSegmentStart: startPoint, end: endPoint) <= max(tolerance, lineWidth + 5)
         case .pen, .highlighter:
+            if let band = textHighlightBand { return band.insetBy(dx: -2, dy: -2).contains(point) }
             guard points.count >= 2 else {
                 return points.first.map { hypot(point.x - $0.x, point.y - $0.y) <= tolerance } ?? false
             }
-            let tol = tool == .highlighter ? max(lineWidth * 2.5, 14) : max(tolerance, lineWidth + 4)
+            let tol = tool == .highlighter ? max(markerHeight / 2 + 2, 5) : max(tolerance, lineWidth + 4)
             for i in 0..<(points.count - 1) {
                 if Self.distanceFromPoint(point, toSegmentStart: points[i], end: points[i + 1]) <= tol {
                     return true
                 }
             }
             return false
-        case .rectangle, .ellipse:
+        case .ellipse:
+            let r = boundingRect
+            guard r.width > 0, r.height > 0 else { return false }
+            let edge = max(tolerance, lineWidth / 2)
+            let path = CGPath(ellipseIn: r, transform: nil)
+            return (isFilled && path.contains(point)) ||
+                path.copy(strokingWithWidth: edge * 2, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(point)
+        case .rectangle:
             let r = boundingRect
             if isFilled {
                 return r.insetBy(dx: -tolerance * 0.5, dy: -tolerance * 0.5).contains(point)
@@ -145,13 +263,42 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
         }
     }
 
+    public var markerHeight: CGFloat { highlighterHeight ?? max(lineWidth * 4.5, 16) }
+
+    public var horizontalMarker: CGRect? {
+        guard tool == .highlighter, points.count == 2, abs(points[0].y - points[1].y) < 0.5 else { return nil }
+        return CGRect(
+            x: min(points[0].x, points[1].x),
+            y: points[0].y - markerHeight / 2,
+            width: abs(points[0].x - points[1].x),
+            height: markerHeight
+        )
+    }
+
+    var textHighlightBand: CGRect? {
+        isTextHighlight == true ? horizontalMarker : nil
+    }
+
+    public mutating func setHorizontalMarker(_ rect: CGRect) {
+        if erasures != nil, let old = horizontalMarker, old.width > 0, old.height > 0 {
+            let xScale = rect.width / old.width
+            let yScale = rect.height / old.height
+            transformErasures(scaleX: xScale, scaleY: yScale) {
+                CGPoint(x: rect.minX + ($0.x - old.minX) * xScale, y: rect.minY + ($0.y - old.minY) * yScale)
+            }
+        }
+        startPoint = CGPoint(x: rect.minX, y: rect.midY)
+        endPoint = CGPoint(x: rect.maxX, y: rect.midY)
+        points = [startPoint, endPoint]
+        highlighterHeight = rect.height
+    }
+
     /// 平移整个标注对象（用于二次拖拽微调位置）
     public mutating func translate(dx: CGFloat, dy: CGFloat) {
         startPoint = CGPoint(x: startPoint.x + dx, y: startPoint.y + dy)
         endPoint = CGPoint(x: endPoint.x + dx, y: endPoint.y + dy)
-        if !points.isEmpty {
-            points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
-        }
+        points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+        transformErasures(scaleX: 1, scaleY: 1) { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     }
 
     private static func distanceFromPoint(_ p: CGPoint, toSegmentStart a: CGPoint, end b: CGPoint) -> CGFloat {
@@ -166,11 +313,57 @@ public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
+private struct AnnotationTextLayout {
+    let lines: [CTLine]
+    let bounds: CGRect
+    private let firstBaseline: CGFloat
+    private let lineHeight: CGFloat
+
+    init(item: AnnotationItem) {
+        let font = CTFontCreateWithName("PingFangSC-Medium" as CFString, item.fontSize, nil)
+        let attributes: [CFString: Any] = [
+            kCTFontAttributeName: font,
+            kCTForegroundColorAttributeName: item.color.cgColor
+        ]
+        lines = item.text.replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: .newlines).map { text in
+                let attributed = CFAttributedStringCreate(nil, text as CFString, attributes as CFDictionary)!
+                return CTLineCreateWithAttributedString(attributed)
+            }
+        lineHeight = item.fontSize * 1.32
+        firstBaseline = item.startPoint.y + item.fontSize
+        var area = CGRect(x: item.startPoint.x, y: item.startPoint.y, width: 0, height: item.fontSize)
+        for (index, line) in lines.enumerated() {
+            let metrics = CTLineGetBoundsWithOptions(line, [])
+            let baseline = firstBaseline + CGFloat(index) * lineHeight
+            let lineBounds = CGRect(x: item.startPoint.x + metrics.minX, y: baseline - metrics.maxY,
+                                    width: max(metrics.width, 1), height: metrics.height)
+            area = area.union(lineBounds)
+        }
+        let padding = item.fontSize * 0.2
+        bounds = area.insetBy(dx: -padding, dy: -padding)
+    }
+
+    func inkBounds(startX: CGFloat) -> [CGRect] {
+        lines.enumerated().compactMap { index, line in
+            let metrics = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            guard !metrics.isEmpty else { return nil }
+            return CGRect(x: startX + metrics.minX, y: baseline(for: index) - metrics.maxY,
+                          width: metrics.width, height: metrics.height)
+        }
+    }
+
+    func baseline(for index: Int) -> CGFloat {
+        firstBaseline + CGFloat(index) * lineHeight
+    }
+}
+
 /// 标注撤销/重做与二次编辑管理器（基于不可变快照栈，新增/拖拽/改字/单删全部支持完整 ⌘Z / ⌘⇧Z）
 public final class AnnotationDocument {
     public private(set) var items: [AnnotationItem] = []
     private var undoSnapshots: [[AnnotationItem]] = []
     private var redoSnapshots: [[AnnotationItem]] = []
+    private var pendingPenStrokes: [AnnotationItem] = []
 
     public init(items: [AnnotationItem] = []) { self.items = items }
 
@@ -199,69 +392,92 @@ public final class AnnotationDocument {
         redoSnapshots.removeAll()
     }
 
+    func replaceItems(with replacement: [AnnotationItem]) {
+        guard replacement != items else { return }
+        pushSnapshot()
+        items = replacement
+    }
+
     public func add(_ item: AnnotationItem) {
         pushSnapshot()
         items.append(item)
     }
 
+    public func addPenStroke(_ item: AnnotationItem, textRows: [CGRect]?) {
+        let placedText = items.lazy.filter { $0.tool == .text && !$0.text.isEmpty }
+            .flatMap { AnnotationTextLayout(item: $0).inkBounds(startX: $0.startPoint.x) }
+        let outcome = StrokeSmartSnapper.snapIfAppropriate(item, textLineRects: (textRows ?? []) + placedText)
+        add(outcome.item)
+        if textRows == nil && !outcome.didSnapToTextLine {
+            pendingPenStrokes.append(item)
+        }
+    }
+
+    public func resolvePendingPenStrokes(textRows: [CGRect]) {
+        guard !pendingPenStrokes.isEmpty else { return }
+        let corrections = Dictionary(pendingPenStrokes.compactMap { raw in
+            let outcome = StrokeSmartSnapper.snapIfAppropriate(raw, textLineRects: textRows)
+            return outcome.didSnapToTextLine ? (raw.id, (raw, outcome.item)) : nil
+        }, uniquingKeysWith: { _, latest in latest })
+        pendingPenStrokes.removeAll()
+        guard !corrections.isEmpty else { return }
+
+        // Reconcile the original stroke in each undo state without adding an undo step or overwriting user edits.
+        func corrected(_ item: AnnotationItem) -> AnnotationItem {
+            guard let (original, aligned) = corrections[item.id], item == original else { return item }
+            return aligned
+        }
+        items = items.map(corrected)
+        undoSnapshots = undoSnapshots.map { $0.map(corrected) }
+        redoSnapshots = redoSnapshots.map { $0.map(corrected) }
+    }
+
     /// 添加水平荧光笔标注：若与同一行已有「同色」水平荧光笔重叠或相接，自动合并为单条平滑标记（防叠黑）；异色则正常叠加
     public func addOrMergeSameColorHighlighter(_ item: AnnotationItem) {
-        guard item.tool == .highlighter,
-              item.points.count == 2,
-              let p0 = item.points.first,
-              let p1 = item.points.last,
-              abs(p0.y - p1.y) <= 3.0
-        else {
-            add(item)
+        addOrMergeSameColorHighlighters([item])
+    }
+
+    public func addOrMergeSameColorHighlighters(_ batch: [AnnotationItem]) {
+        guard !batch.isEmpty else { return }
+        pushSnapshot()
+        for item in batch {
+            mergeOrAppendHighlighter(item)
+        }
+    }
+
+    private func mergeOrAppendHighlighter(_ item: AnnotationItem) {
+        guard var band = item.horizontalMarker else {
+            items.append(item)
             return
         }
-
-        var mergedMinX = min(p0.x, p1.x)
-        var mergedMaxX = max(p0.x, p1.x)
-        var mergedY = (p0.y + p1.y) * 0.5
-        var mergedLineWidth = item.lineWidth
-        let bandHalfH = max(item.lineWidth * 4.5, 16) * 0.65
 
         var overlappingIndices: [Int] = []
         for (idx, existing) in items.enumerated() {
-            guard existing.tool == .highlighter,
-                  existing.color == item.color,
-                  existing.points.count == 2,
-                  let e0 = existing.points.first,
-                  let e1 = existing.points.last,
-                  abs(e0.y - e1.y) <= 3.0
+            guard existing.erasures == nil, item.erasures == nil, existing.color == item.color,
+                  (existing.isTextHighlight == true) == (item.isTextHighlight == true),
+                  let other = existing.horizontalMarker,
+                  abs(other.midY - band.midY) <= min(5, min(band.height, other.height) * 0.35),
+                  min(band.maxX, other.maxX) >= max(band.minX, other.minX) - 10
             else { continue }
 
-            let eMinX = min(e0.x, e1.x)
-            let eMaxX = max(e0.x, e1.x)
-            let eY = (e0.y + e1.y) * 0.5
-            guard abs(eY - mergedY) <= bandHalfH,
-                  min(mergedMaxX, eMaxX) >= max(mergedMinX, eMinX) - 10
-            else { continue }
-
+            let x = min(band.minX, other.minX)
+            let width = max(band.maxX, other.maxX) - x
+            let height = max(band.height, other.height)
+            let top = item.isTextHighlight == true ? band.maxY - height : other.midY - height / 2
+            band = CGRect(x: x, y: top, width: width, height: height)
             overlappingIndices.append(idx)
-            mergedMinX = min(mergedMinX, eMinX)
-            mergedMaxX = max(mergedMaxX, eMaxX)
-            mergedY = eY
-            mergedLineWidth = max(mergedLineWidth, existing.lineWidth)
         }
 
         guard !overlappingIndices.isEmpty else {
-            add(item)
+            items.append(item)
             return
         }
 
-        pushSnapshot()
         for idx in overlappingIndices.reversed() {
             items.remove(at: idx)
         }
         var merged = item
-        let startPt = CGPoint(x: mergedMinX, y: mergedY)
-        let endPt = CGPoint(x: mergedMaxX, y: mergedY)
-        merged.startPoint = startPt
-        merged.endPoint = endPt
-        merged.points = [startPt, endPt]
-        merged.lineWidth = mergedLineWidth
+        merged.setHorizontalMarker(band)
         items.append(merged)
     }
 
@@ -326,6 +542,7 @@ public final class AnnotationDocument {
         items.removeAll()
         undoSnapshots.removeAll()
         redoSnapshots.removeAll()
+        pendingPenStrokes.removeAll()
     }
 }
 
@@ -362,9 +579,9 @@ public enum AnnotationRenderer {
             ctx.fillPath(using: .evenOdd)
 
             // 为每个聚光灯镂空区域绘制细白发光描边
-            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.85))
-            ctx.setLineWidth(1.5)
             for sp in spotlights {
+                ctx.setStrokeColor(sp.spotlightOutlineWidth == nil ? CGColor(gray: 1, alpha: 0.85) : sp.color.cgColor)
+                ctx.setLineWidth(sp.spotlightOutlineWidth ?? 1.5)
                 let r = sp.boundingRect
                 let corner = min(8, min(r.width, r.height) * 0.2)
                 let borderPath = CGPath(roundedRect: r, cornerWidth: corner, cornerHeight: corner, transform: nil)
@@ -389,8 +606,20 @@ public enum AnnotationRenderer {
         ctx.saveGState()
         defer { ctx.restoreGState() }
 
+        for erasure in item.erasures ?? [] {
+            // Intersect successive inverse clips so overlapping eraser passes stay erased.
+            let clip = ctx.boundingBoxOfClipPath
+            guard !clip.isEmpty else { return }
+            let outside = CGMutablePath()
+            let erased = erasure.path
+            outside.addRect(clip.union(erased.boundingBoxOfPath).insetBy(dx: -1, dy: -1))
+            outside.addPath(erased)
+            ctx.addPath(outside)
+            ctx.clip(using: .evenOdd)
+        }
+
         switch item.tool {
-        case .select:
+        case .select, .eraser:
             break
 
         case .rectangle:
@@ -419,15 +648,21 @@ public enum AnnotationRenderer {
             }
 
         case .arrow:
-            drawTaperedArrow(from: item.startPoint, to: item.endPoint, lineWidth: item.lineWidth, color: item.color.cgColor, in: ctx)
+            guard let path = arrowPath(from: item.startPoint, to: item.endPoint, lineWidth: item.lineWidth) else { return }
+            ctx.setFillColor(item.color.cgColor)
+            ctx.addPath(path)
+            ctx.fillPath()
 
         case .pen:
             drawSmoothPath(points: item.points, lineWidth: item.lineWidth, color: item.color.cgColor, alpha: 1.0, in: ctx)
 
         case .highlighter:
-            let width = max(item.lineWidth * 4.5, 16)
-            ctx.setBlendMode(.multiply)
-            drawSmoothPath(points: item.points, lineWidth: width, color: item.color.cgColor, alpha: 0.38, in: ctx)
+            if let band = item.textHighlightBand {
+                drawTextHighlight(band, color: item.color.cgColor, sourceImage: sourceImage, imageScale: imageScale, in: ctx)
+            } else {
+                ctx.setBlendMode(.multiply)
+                drawSmoothPath(points: item.points, lineWidth: item.markerHeight, color: item.color.cgColor, alpha: 0.38, in: ctx)
+            }
 
         case .mosaic:
             drawMosaic(item: item, sourceImage: sourceImage, imageScale: imageScale, in: ctx)
@@ -504,17 +739,11 @@ public enum AnnotationRenderer {
 
     // MARK: - Private Drawing Helpers
 
-    private static func drawTaperedArrow(
-        from start: CGPoint,
-        to end: CGPoint,
-        lineWidth: CGFloat,
-        color: CGColor,
-        in ctx: CGContext
-    ) {
+    static func arrowPath(from start: CGPoint, to end: CGPoint, lineWidth: CGFloat) -> CGPath? {
         let dx = end.x - start.x
         let dy = end.y - start.y
         let length = hypot(dx, dy)
-        guard length >= 3 else { return }
+        guard length >= 3 else { return nil }
 
         let angle = atan2(dy, dx)
         let headLen = min(max(lineWidth * 4.5, 14), length * 0.48)
@@ -540,9 +769,40 @@ public enum AnnotationRenderer {
         path.addLine(to: CGPoint(x: start.x - px * tailWidth * 0.5, y: start.y - py * tailWidth * 0.5))
         path.closeSubpath()
 
-        ctx.setFillColor(color)
-        ctx.addPath(path)
-        ctx.fillPath()
+        return path
+    }
+
+    private static func drawTextHighlight(
+        _ band: CGRect, color: CGColor, sourceImage: CGImage?, imageScale: CGFloat, in ctx: CGContext
+    ) {
+        guard band.width > 0, band.height > 0 else { return }
+        var darkBackground = false
+        if let sourceImage {
+            let pixels = CoordinateConverter.viewLocalToImagePixelRect(
+                localRect: band, scaleFactor: imageScale,
+                imagePixelWidth: sourceImage.width, imagePixelHeight: sourceImage.height
+            )
+            if let patch = sourceImage.cropping(to: pixels) {
+                darkBackground = sampleEdgeBackgroundLuminance(of: patch) < 0.38
+            }
+        }
+
+        // Multiply preserves dark glyphs on paper, screen preserves light glyphs in dark mode.
+        ctx.setBlendMode(darkBackground ? .screen : .multiply)
+        let radius = min(band.height * 0.13, band.width / 4, 3)
+        ctx.addPath(CGPath(roundedRect: band, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        ctx.clip()
+
+        let strengths: [CGFloat] = darkBackground ? [0.12, 0.28, 0.26] : [0.12, 0.44, 0.39]
+        let stops = strengths.map { color.copy(alpha: color.alpha * $0) ?? color }
+        if let gradient = CGGradient(colorsSpace: color.colorSpace, colors: stops as CFArray, locations: [0, 0.35, 1]) {
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: band.midX, y: band.minY),
+                                   end: CGPoint(x: band.midX, y: band.maxY), options: [])
+        } else {
+            ctx.setAlpha(strengths[1])
+            ctx.setFillColor(color)
+            ctx.fill(band)
+        }
     }
 
     private static func drawSmoothPath(
@@ -566,8 +826,14 @@ public enum AnnotationRenderer {
             return
         }
 
+        ctx.addPath(smoothPath(points))
+        ctx.strokePath()
+    }
+
+    static func smoothPath(_ points: [CGPoint]) -> CGPath {
         let path = CGMutablePath()
-        path.move(to: points[0])
+        guard let first = points.first else { return path }
+        path.move(to: first)
         if points.count == 2 {
             path.addLine(to: points[1])
         } else {
@@ -582,8 +848,7 @@ public enum AnnotationRenderer {
                 path.addLine(to: last)
             }
         }
-        ctx.addPath(path)
-        ctx.strokePath()
+        return path
     }
 
     private static func drawMosaic(
@@ -594,6 +859,7 @@ public enum AnnotationRenderer {
     ) {
         let rect = item.boundingRect
         guard rect.width >= 2, rect.height >= 2 else { return }
+        if MosaicSticker.draw(item, in: ctx) { return }
 
         guard let sourceImage else {
             // 无底图时的兜底灰格显示
@@ -625,12 +891,12 @@ public enum AnnotationRenderer {
 
         switch item.mosaicStyle {
         case .pixelate:
-            // 「自适应商务微格马赛克」：严格按行高切出 3 排精致方格，用确定性伪随机明暗分布彻底覆盖原像素
-            let baseGray: CGFloat = isDarkBg ? 0.19 : 0.84
+            // Legacy masks retain their automatic grid size.
+            let baseGray: CGFloat = isDarkBg ? 0.26 : 0.79
             ctx.setFillColor(CGColor(gray: baseGray, alpha: 1.0))
             ctx.fill(rect)
 
-            let cell = min(max(rect.height / 3.0, 4.5), 9.0)
+            let cell = item.mosaicPatternSize.map { max($0 / 2, 1) } ?? min(max(rect.height / 3, 4.5), 9)
             var seed: UInt64 = item.id.uuid.0 == 0 ? 0x9E3779B97F4A7C15 : 0x517CC1B727220A95
             withUnsafeBytes(of: item.id.uuid) { raw in
                 for b in raw { seed = seed &* 6364136223846793005 &+ UInt64(b) &+ 1442695040888963407 }
@@ -649,11 +915,11 @@ public enum AnnotationRenderer {
                     let norm = CGFloat(seed & 0xFF) / 255.0
                     let tone: CGFloat
                     if isDarkBg {
-                        // 深色背景：高级炭灰~石板灰微渐变（0.15 ~ 0.34）
-                        tone = 0.15 + norm * 0.19
+                        // 深底保留清晰的像素格层次。
+                        tone = 0.16 + norm * 0.25
                     } else {
-                        // 浅色背景：高级云灰~银灰微渐变（0.74 ~ 0.90）
-                        tone = 0.74 + norm * 0.16
+                        // 浅底用中性灰，避免彩色图案抢走注意力。
+                        tone = 0.64 + norm * 0.27
                     }
                     ctx.setFillColor(CGColor(gray: tone, alpha: 1.0))
                     ctx.fill(CGRect(x: x, y: y, width: w + 0.3, height: h + 0.3))
@@ -672,16 +938,21 @@ public enum AnnotationRenderer {
                 ? CGColor(srgbRed: 0.25, green: 0.28, blue: 0.33, alpha: 1.0)
                 : CGColor(srgbRed: 0.77, green: 0.80, blue: 0.85, alpha: 1.0)
             if let grad = CGGradient(colorsSpace: colorSpace, colors: [c1, c2] as CFArray, locations: [0, 1]) {
+                let range = item.mosaicPatternSize.map { min(max($0 / 38, 0.1), 1) } ?? 1
+                let dx = rect.width * range / 2
+                let dy = rect.height * range / 2
                 ctx.drawLinearGradient(
                     grad,
-                    start: CGPoint(x: rect.minX, y: rect.minY),
-                    end: CGPoint(x: rect.maxX, y: rect.maxY),
-                    options: []
+                    start: CGPoint(x: rect.midX - dx, y: rect.midY - dy),
+                    end: CGPoint(x: rect.midX + dx, y: rect.midY + dy),
+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
                 )
             } else {
                 ctx.setFillColor(c1)
                 ctx.fill(rect)
             }
+        default:
+            break // Sticker styles are rendered before reading any source pixels.
         }
         ctx.restoreGState()
 
@@ -714,41 +985,30 @@ public enum AnnotationRenderer {
     }
 
     private static func drawTextAnnotation(item: AnnotationItem, in ctx: CGContext) {
-        let text = item.text
-        guard !text.isEmpty else { return }
-
-        let font = CTFontCreateWithName("PingFangSC-Medium" as CFString, item.fontSize, nil)
-        let attrs: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            kCTForegroundColorAttributeName: item.color.cgColor
-        ]
-
-        let lines = text.components(separatedBy: .newlines)
-        let lineHeight = item.fontSize * 1.32
+        guard !item.text.isEmpty else { return }
+        let layout = AnnotationTextLayout(item: item)
 
         ctx.saveGState()
-        // 轻微阴影保证浅色/深色背景都清晰可读
-        ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: CGColor(gray: 0, alpha: 0.55))
+        if let background = item.textBackgroundColor {
+            ctx.setFillColor(background.cgColor)
+            ctx.fill(layout.bounds)
+        }
 
-        for (index, lineText) in lines.enumerated() {
-            let attrStr = CFAttributedStringCreate(nil, lineText as CFString, attrs as CFDictionary)!
-            let ctLine = CTLineCreateWithAttributedString(attrStr)
-            let baselineY = item.startPoint.y + item.fontSize + CGFloat(index) * lineHeight
-
+        ctx.textMatrix = .identity
+        for (index, line) in layout.lines.enumerated() {
             ctx.saveGState()
-            ctx.textMatrix = .identity
-            // 在 Flipped 坐标系中翻转文字矩阵以正立渲染
-            ctx.translateBy(x: item.startPoint.x, y: baselineY)
+            // Core Text uses an upright coordinate system within the flipped canvas.
+            ctx.translateBy(x: item.startPoint.x, y: layout.baseline(for: index))
             ctx.scaleBy(x: 1, y: -1)
             ctx.textPosition = .zero
-            CTLineDraw(ctLine, ctx)
+            CTLineDraw(line, ctx)
             ctx.restoreGState()
         }
         ctx.restoreGState()
     }
 
     private static func drawStepBadge(item: AnnotationItem, in ctx: CGContext) {
-        let radius = max(12 + item.lineWidth * 1.8, 14)
+        let radius = item.badgeRadius
         let center = item.startPoint
         let circleRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
 
@@ -777,9 +1037,11 @@ public enum AnnotationRenderer {
         ctx.restoreGState()
 
         // 细白描边增强对比度
-        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.92))
-        ctx.setLineWidth(1.5)
-        ctx.strokeEllipse(in: circleRect)
+        if item.stepBorderHidden != true {
+            ctx.setStrokeColor(item.stepBorderColor?.cgColor ?? CGColor(gray: 1, alpha: 0.92))
+            ctx.setLineWidth(radius * 0.08)
+            ctx.strokeEllipse(in: circleRect)
+        }
 
         // 居中数字
         let label = "\(item.stepNumber)"

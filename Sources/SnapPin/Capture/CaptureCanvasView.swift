@@ -16,8 +16,10 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         case movingSelection(startPoint: CGPoint, originalRect: CGRect)
         case resizingSelection(handle: ResizeHandle, originalRect: CGRect)
         case drawingAnnotation
-        case movingAnnotation(id: UUID, lastPoint: CGPoint)
-        case adjustingHighlighterEnd(id: UUID, adjustLeft: Bool)
+        case movingAnnotation(id: UUID, lastPoint: CGPoint, didMove: Bool)
+        case resizingAnnotation(item: AnnotationItem, origin: CGPoint, handle: AnnotationHandle, didMove: Bool)
+        case erasing
+        case editingMarker(item: AnnotationItem, origin: CGPoint, handle: MarkerHandle?, didMutate: Bool)
     }
 
     let capture: DisplayCapture
@@ -32,10 +34,33 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     private var preview: NSImage?
     var onComplete: ((CaptureCompletionAction) -> Void)?
 
+    #if NATIVE_GUIDE
+    var guideEvent: ((String) -> Void)?
+    var isChoosingRegion: Bool { selectionRect.isEmpty }
+    var guideItems: [AnnotationItem] { document.items }
+    func guideSelect(_ tool: AnnotationTool, in rect: CGRect) {
+        if selectionRect.isEmpty {
+            selectionRect = rect
+            phase = .editing
+            clearHoverTargets()
+            showToolbar()
+            scheduleBackgroundTextLineScan()
+        }
+        selectTool(tool)
+    }
+    func guideSize() { presentExactSizeDialog() }
+    func guideMask() { performAutoSensitiveRedaction() }
+    #endif
+
     private var phase: Phase = .idleHover
     private var hoverPoint: CGPoint?
     private var hoverHierarchy: [SnapCandidate] = []
-    private var hoverHierarchyIndex: Int = 0
+    private var hoveredCandidate: SnapCandidate?
+    private var manuallyChosenTarget: SnapCandidate?
+    private var pendingHoverTarget: SnapCandidate?
+    private var hoverSwitchTask: Task<Void, Never>?
+    private var pageSections: [CGWindowID: [SnapCandidate]] = [:]
+    private var scanningPage = false
     private var isFocusLocked: Bool = false
     private var selectionRect: CGRect = .zero {
         didSet {
@@ -47,23 +72,21 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
     private var lockedAspectRatio: CGFloat? = nil
     private var lastDimensionPillRect: CGRect = .zero
-
-    private var hoveredCandidate: SnapCandidate? {
-        guard !hoverHierarchy.isEmpty else { return nil }
-        let idx = min(max(hoverHierarchyIndex, 0), hoverHierarchy.count - 1)
-        return hoverHierarchy[idx]
-    }
+    private var sizeEditor: CaptureSizeEditor?
 
     private var colorFormat: ColorFormat = AppSettings.shared.defaultColorFormat
     private let document = AnnotationDocument()
     private var activeTool: AnnotationTool = .select
-    private var activeColor: RGBAColor = RGBAColor(r: 255, g: 59, b: 48)
-    private var toolColors: [AnnotationTool: RGBAColor] = [
-        .highlighter: RGBAColor(r: 255, g: 204, b: 0), // 荧光笔默认明黄色
-        .ruler:       RGBAColor(r: 10, g: 132, b: 255) // 像素标尺默认经典蓝
-    ]
-    private var activeLineWidth: CGFloat = 3.5
+    private var activeColor = AnnotationTool.defaultColor
+    private var activeTextBackground: RGBAColor?
+    private var toolColors: [AnnotationTool: RGBAColor] = [:]
+    private var toolWidths: [AnnotationTool: CGFloat] = [:]
+    private var activeLineWidth: CGFloat { toolWidths[activeTool] ?? activeTool.defaultWidth }
+    private var eraserStroke: AnnotationErasure?
+    private var eraserLocation: CGPoint?
     private var activeIsFilled: Bool = false
+    private var activeBadgeBorderHidden = false
+    private var activeBadgeBorderColor: RGBAColor?
     private var activeMosaicStyle: MosaicStyle = .pixelate
     private var draftAnnotation: AnnotationItem?
     private var selectedAnnotationID: UUID?
@@ -91,39 +114,96 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private func selectTool(_ tool: AnnotationTool) {
+        #if NATIVE_GUIDE
+        guideEvent?(tool.rawValue)
+        #endif
+        endTextEditing(commit: true)
+        selectedAnnotationID = nil
+        activeTool = tool
+        activeColor = toolColors[tool] ?? tool.initialColor
+        refreshAnnotationToolbar()
+        updateCursor(for: hoverPoint ?? .zero)
+        needsDisplay = true
+    }
+
+    private func refreshAnnotationToolbar() {
+        if let id = selectedAnnotationID, let item = document.item(withID: id) {
+            #if NATIVE_GUIDE
+            guideEvent?(item.tool == .mosaic ? item.mosaicStyle.rawValue : item.tool.rawValue)
+            #endif
+            toolbarView.showSelection(item, scale: 1)
+        } else {
+            toolbarView.setTool(activeTool, color: activeColor, width: activeLineWidth,
+                                filled: activeTool == .stepNumber ? activeBadgeBorderHidden : activeIsFilled,
+                                style: activeMosaicStyle, borderColor: activeBadgeBorderColor,
+                                textBackground: activeTextBackground)
+        }
+        toolbarView.updateNextStepNumber(document.nextStepNumber)
+        repositionToolbar()
+    }
+
+    @discardableResult
+    private func editSelected(_ mutation: (inout AnnotationItem) -> Void) -> Bool {
+        guard let id = selectedAnnotationID, document.item(withID: id) != nil else { return false }
+        document.editItem(id: id, mutation)
+        toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+        needsDisplay = true
+        return true
+    }
+
     private func setupToolbar() {
         let callbacks = CaptureToolbarView.Callbacks(
-            onSelectTool: { [weak self] tool in
-                guard let self else { return }
-                self.endTextEditing(commit: true)
-                self.activeTool = tool
-                if let remembered = self.toolColors[tool] {
-                    self.activeColor = remembered
-                    self.toolbarView.setTool(tool, color: remembered)
-                } else {
-                    self.toolColors[tool] = self.activeColor
-                }
-                self.toolbarView.updateNextStepNumber(self.document.nextStepNumber)
-                self.repositionToolbar()
-                self.updateCursor(for: self.hoverPoint ?? .zero)
-            },
+            onSelectTool: { [weak self] in self?.selectTool($0) },
             onColorChanged: { [weak self] color in
                 guard let self else { return }
-                self.activeColor = color
-                self.toolColors[self.activeTool] = color
-                self.inlineTextView?.textColor = NSColor(cgColor: color.cgColor)
-            },
-            onLineWidthChanged: { [weak self] width in
-                self?.activeLineWidth = width
-                if let tv = self?.inlineTextView {
-                    tv.font = NSFont.systemFont(ofSize: self?.currentFontSize ?? 18, weight: .medium)
+                if !self.editSelected({
+                    $0.color = color
+                    if $0.tool == .spotlight, $0.spotlightOutlineWidth == nil { $0.spotlightOutlineWidth = 1.5 }
+                }) {
+                    self.activeColor = color
+                    self.toolColors[self.activeTool] = color
+                }
+                if let editor = self.inlineTextView, let textColor = NSColor(cgColor: color.cgColor) {
+                    editor.textColor = textColor
+                    editor.insertionPointColor = textColor
                 }
             },
+            onTextBackgroundChanged: { [weak self] color in
+                guard let self else { return }
+                if !self.editSelected({ $0.textBackgroundColor = color }) {
+                    self.activeTextBackground = color
+                }
+                self.inlineTextView?.backgroundColor = color.flatMap { NSColor(cgColor: $0.cgColor) } ?? .clear
+            },
+            onBadgeBorderColorChanged: { [weak self] color in
+                guard let self else { return }
+                if !self.editSelected({ $0.stepBorderColor = color }) { self.activeBadgeBorderColor = color }
+            },
+            onLineWidthChanged: { [weak self] width in
+                guard let self else { return }
+                if !self.editSelected({ $0.applyWidth(width, viewScale: 1) }) {
+                    self.toolWidths[self.activeTool] = width
+                }
+                self.inlineTextView?.font = .systemFont(ofSize: 14 + width * 2.2, weight: .medium)
+                self.needsDisplay = true
+            },
             onFilledChanged: { [weak self] filled in
-                self?.activeIsFilled = filled
+                guard let self else { return }
+                if !self.editSelected({
+                    if $0.tool == .stepNumber { $0.stepBorderHidden = filled }
+                    else { $0.isFilled = filled }
+                }) {
+                    if self.activeTool == .stepNumber { self.activeBadgeBorderHidden = filled }
+                    else { self.activeIsFilled = filled }
+                }
             },
             onMosaicStyleChanged: { [weak self] style in
-                self?.activeMosaicStyle = style
+                guard let self else { return }
+                #if NATIVE_GUIDE
+                self.guideEvent?(style.rawValue)
+                #endif
+                if !self.editSelected({ $0.mosaicStyle = style }) { self.activeMosaicStyle = style }
             },
             onUndo: { [weak self] in self?.performUndo() },
             onRedo: { [weak self] in self?.performRedo() },
@@ -166,19 +246,26 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     func resetToIdleHover() {
+        #if NATIVE_GUIDE
+        guideEvent?("region")
+        #endif
+        finishExactSizeEditing(apply: false)
         endTextEditing(commit: false)
         phase = .idleHover
         selectionRect = .zero
         isFocusLocked = false
-        hoverHierarchyIndex = 0
+        clearHoverTargets()
         lockedAspectRatio = nil
         review.removeAll()
         scanID = nil
         preview = nil
         document.clear()
         draftAnnotation = nil
+        eraserStroke = nil
+        eraserLocation = nil
         selectedAnnotationID = nil
         textLineScanTask?.cancel()
+        textLineScanTask = nil
         detectedTextLineRects = []
         activeTool = .select
         toolbarView.setTool(.select)
@@ -191,41 +278,117 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        if activeTool == .eraser {
+            eraserLocation = pt
+            needsDisplay = true
+        }
         hoverPoint = pt
 
         switch phase {
         case .idleHover:
             if !isFocusLocked {
-                let settings = AppSettings.shared
-                let prevRect = hoveredCandidate?.localRect
-                hoverHierarchy = detector.detectHierarchy(
-                    at: pt,
-                    screenFrame: capture.screenFrame,
-                    viewBounds: bounds,
-                    enableWindowSnap: settings.enableWindowSnapping,
-                    enableElementSnap: settings.enableElementSnapping
-                )
-                if hoverHierarchyIndex >= hoverHierarchy.count {
-                    hoverHierarchyIndex = 0
-                }
-                if prevRect != nil && hoverHierarchy.first?.localRect != prevRect {
-                    hoverHierarchyIndex = 0
-                }
+                updateHoverTargets(at: pt)
             }
             NSCursor.crosshair.set()
             needsDisplay = true
 
         case .editing:
-            updateCursor(for: pt)
+            updateCursor(for: pt, options: event.modifierFlags)
 
         default:
             break
         }
     }
 
+    func beginHover(atScreenPoint point: CGPoint) {
+        let localPoint = CGPoint(x: point.x - capture.screenFrame.minX, y: capture.screenFrame.maxY - point.y)
+        guard bounds.contains(localPoint) else { return }
+        hoverPoint = localPoint
+        updateHoverTargets(at: localPoint)
+        needsDisplay = true
+    }
+
+    private func updateHoverTargets(at point: CGPoint, immediate: Bool = false) {
+        let settings = AppSettings.shared
+        hoverHierarchy = detector.detectHierarchy(
+            at: point,
+            screenFrame: capture.screenFrame,
+            viewBounds: bounds,
+            enableWindowSnap: settings.enableWindowSnapping,
+            enableElementSnap: settings.enableElementSnapping
+        )
+        if settings.enableElementSnapping,
+           let scope = detector.webScope(at: point, screenFrame: capture.screenFrame, viewBounds: bounds) {
+            if let sections = pageSections[scope.windowID] {
+                hoverHierarchy += sections.filter { $0.localRect.contains(point) }
+                hoverHierarchy.sort { $0.localRect.width * $0.localRect.height < $1.localRect.width * $1.localRect.height }
+            } else {
+                scanPageSections(in: scope)
+            }
+        }
+        if let manuallyChosenTarget, hoverHierarchy.contains(manuallyChosenTarget) {
+            return
+        }
+        manuallyChosenTarget = nil
+        let target = hoverHierarchy.first(where: { $0.kind == .section }) ??
+            hoverHierarchy.first(where: \.isAutomaticTarget)
+        if immediate || hoveredCandidate == nil || target == nil || target == hoveredCandidate {
+            cancelPendingHover()
+            hoveredCandidate = target
+        } else if pendingHoverTarget != target {
+            cancelPendingHover()
+            pendingHoverTarget = target
+            hoverSwitchTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(85))
+                guard !Task.isCancelled, let self, case .idleHover = self.phase else { return }
+                self.hoveredCandidate = self.pendingHoverTarget
+                self.pendingHoverTarget = nil
+                self.needsDisplay = true
+            }
+        }
+    }
+
+    private func scanPageSections(in scope: WindowDetector.WebScope) {
+        guard !scanningPage else { return }
+        let pixelRect = CoordinateConverter.viewLocalToImagePixelRect(
+            localRect: scope.rect, scaleFactor: capture.scaleFactor,
+            imagePixelWidth: capture.cgImage.width, imagePixelHeight: capture.cgImage.height
+        )
+        guard let crop = capture.cgImage.cropping(to: pixelRect) else { return }
+        scanningPage = true
+        Task { [weak self] in
+            let regions = await Task.detached(priority: .userInitiated) {
+                VisualSnapRegions.detect(in: crop, size: scope.rect.size)
+            }.value
+            guard let self else { return }
+            self.scanningPage = false
+            self.pageSections[scope.windowID] = regions.map { region in
+                SnapCandidate(kind: .section, localRect: region.offsetBy(dx: scope.rect.minX, dy: scope.rect.minY),
+                              label: L10n.t("Page", zh: "页面"))
+            }
+            if case .idleHover = self.phase, !self.isFocusLocked, let point = self.hoverPoint {
+                self.updateHoverTargets(at: point)
+                self.needsDisplay = true
+            }
+        }
+    }
+
+    private func cancelPendingHover() {
+        hoverSwitchTask?.cancel()
+        hoverSwitchTask = nil
+        pendingHoverTarget = nil
+    }
+
+    private func clearHoverTargets() {
+        cancelPendingHover()
+        hoverHierarchy = []
+        hoveredCandidate = nil
+        manuallyChosenTarget = nil
+    }
+
     override func scrollWheel(with event: NSEvent) {
-        // 悬停对焦态下，滚轮在「子控件 ↔ 内容区 ↔ 窗口 ↔ 全屏」层级间丝滑步进
-        if case .idleHover = phase, hoverHierarchy.count > 1, abs(event.scrollingDeltaY) > 0.2 {
+        // 悬停对焦态下，滚轮在控件、内容区与整窗间步进。
+        if case .idleHover = phase, abs(event.scrollingDeltaY) > 0.2 {
             let delta = event.scrollingDeltaY > 0 ? 1 : -1
             stepHierarchy(by: delta)
             return
@@ -233,16 +396,23 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         super.scrollWheel(with: event)
     }
 
-    private func stepHierarchy(by delta: Int) {
+    private func stepHierarchy(by delta: Int, wraps: Bool = false) {
         guard !hoverHierarchy.isEmpty else { return }
-        hoverHierarchyIndex = min(max(hoverHierarchyIndex + delta, 0), hoverHierarchy.count - 1)
+        cancelPendingHover()
+        let current = hoveredCandidate.flatMap { hoverHierarchy.firstIndex(of: $0) }
+        let next = current.map { $0 + delta } ?? (delta < 0 ? 0 : hoverHierarchy.count - 1)
+        let index = wraps
+            ? (next + hoverHierarchy.count) % hoverHierarchy.count
+            : min(max(next, 0), hoverHierarchy.count - 1)
+        hoveredCandidate = hoverHierarchy[index]
+        manuallyChosenTarget = hoveredCandidate
         needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         if case .idleHover = phase, !isFocusLocked {
             hoverPoint = nil
-            hoverHierarchy = []
+            clearHoverTargets()
             needsDisplay = true
         }
     }
@@ -251,6 +421,12 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         if preview != nil { endPreview(); return }
         let pt = convert(event.locationInWindow, from: nil)
         hoverPoint = pt
+        if let editor = sizeEditor {
+            if let handle = hitTestResizeHandle(at: pt) {
+                phase = .resizingSelection(handle: handle, originalRect: editor.previewRect)
+            }
+            return
+        }
 
         // 点击工具栏实体区域时不触发画布事件（顶部透明浮签预留区自动穿透）
         if !toolbarView.isHidden && toolbarView.hitTest(pt) != nil {
@@ -270,6 +446,14 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
         switch phase {
         case .idleHover:
+            if !isFocusLocked {
+                let visibleTarget = hoveredCandidate
+                updateHoverTargets(at: pt, immediate: true)
+                if let visibleTarget, hoverHierarchy.contains(visibleTarget) {
+                    hoveredCandidate = visibleTarget
+                }
+            }
+            cancelPendingHover()
             phase = .draggingSelection(origin: pt)
             selectionRect = CGRect(origin: pt, size: .zero)
             toolbarView.isHidden = true
@@ -282,7 +466,25 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 return
             }
 
-            // 1. 优先检测 8 个缩放控制点
+            if activeTool == .eraser, selectionRect.contains(pt) {
+                eraserStroke = AnnotationErasure(at: pt, radius: activeLineWidth / 2)
+                eraserLocation = pt
+                phase = .erasing
+                needsDisplay = true
+                return
+            }
+            let canSelect = !event.modifierFlags.contains(.option) && activeTool != .eraser
+            if canSelect, let (item, handle) = selectedMarkerHandle(at: pt) {
+                beginMarkerEdit(item, at: pt, handle: handle)
+                return
+            }
+            if canSelect, let id = selectedAnnotationID, let item = document.item(withID: id),
+               item.horizontalMarker == nil, let handle = AnnotationHandle.hit(at: pt, item: item, scale: 1) {
+                phase = .resizingAnnotation(item: item, origin: pt, handle: handle, didMove: false)
+                handle.cursor.set()
+                return
+            }
+
             if let handle = hitTestResizeHandle(at: pt) {
                 selectedAnnotationID = nil
                 toolbarView.isHidden = true
@@ -291,24 +493,25 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 return
             }
 
-            // 2. 在选区内部点击：优先支持二次点选/拖拽/双击改字（当处于选择态时）
             if selectionRect.contains(pt) {
-                if activeTool == .select {
-                    if let hitID = document.hitTestTopmost(at: pt),
-                       let hitItem = document.item(withID: hitID) {
-                        selectedAnnotationID = hitID
-                        // 双击已有文字标注 → 原地重编文字！
-                        if event.clickCount == 2 && hitItem.tool == .text {
-                            beginTextEditing(at: hitItem.startPoint, existingItem: hitItem)
-                            return
-                        }
-                        document.beginMutatingItem()
-                        phase = .movingAnnotation(id: hitID, lastPoint: pt)
+                if canSelect, let hit = document.movableItem(at: pt, selectedID: selectedAnnotationID, scale: 1) {
+                    selectedAnnotationID = hit.id
+                    refreshAnnotationToolbar()
+                    if event.clickCount == 2 && hit.tool == .text {
+                        beginTextEditing(at: hit.startPoint, existingItem: hit)
+                    } else if hit.horizontalMarker != nil {
+                        beginMarkerEdit(hit, at: pt)
+                    } else {
+                        phase = .movingAnnotation(id: hit.id, lastPoint: pt, didMove: false)
+                        NSCursor.openHand.set()
                         needsDisplay = true
-                        return
                     }
-                    selectedAnnotationID = nil
-                    // 双击选区空白处快速复制到剪贴板（经典 Snipaste 肌肉记忆）
+                    return
+                }
+                let hadSelection = selectedAnnotationID != nil
+                selectedAnnotationID = nil
+                if hadSelection { refreshAnnotationToolbar() }
+                if activeTool == .select {
                     if event.clickCount == 2 {
                         finishWithCopy()
                         return
@@ -316,22 +519,16 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     toolbarView.isHidden = true
                     phase = .movingSelection(startPoint: pt, originalRect: selectionRect)
                 } else if activeTool == .text {
-                    selectedAnnotationID = nil
                     beginTextEditing(at: pt, existingItem: nil)
-                } else if activeTool == .highlighter,
-                          let hit = StrokeSmartSnapper.hitTestSameColorHighlighter(at: pt, color: activeColor, items: document.items) {
-                    // 同色荧光笔二次点击/拖拽：直接加长或缩短原标记的左/右端，绝不叠黑！换色则走下方正常叠加
-                    selectedAnnotationID = hit.id
-                    document.beginMutatingItem()
-                    phase = .adjustingHighlighterEnd(id: hit.id, adjustLeft: hit.adjustLeftEnd)
-                    needsDisplay = true
                 } else {
-                    selectedAnnotationID = nil
                     beginDrawingAnnotation(at: pt)
                 }
             } else {
-                selectedAnnotationID = nil
-                // 在选区外部点击：若无标注工具且无标注，可拖动重新框选
+                if selectedAnnotationID != nil {
+                    selectedAnnotationID = nil
+                    refreshAnnotationToolbar()
+                    needsDisplay = true
+                }
                 if activeTool == .select && document.items.isEmpty {
                     phase = .draggingSelection(origin: pt)
                     selectionRect = CGRect(origin: pt, size: .zero)
@@ -368,6 +565,10 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             needsDisplay = true
 
         case .resizingSelection(let handle, let originalRect):
+            if let editor = sizeEditor {
+                editor.resize(using: handle, to: clamped, from: originalRect)
+                return
+            }
             var next = handle.resizedRect(from: originalRect, to: clamped, bounds: bounds)
             if let ratio = lockedAspectRatio, ratio > 0 {
                 let targetH = max(next.width / ratio, 4)
@@ -386,30 +587,40 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             updateDrawingAnnotation(to: clamped, isShift: isShift)
             needsDisplay = true
 
-        case .movingAnnotation(let id, let lastPoint):
+        case .erasing:
+            if eraserStroke?.points.last != clamped { eraserStroke?.points.append(clamped) }
+            eraserLocation = clamped
+            needsDisplay = true
+
+        case .resizingAnnotation(let original, let origin, let handle, let didMove):
+            let delta = CGPoint(x: clamped.x - origin.x, y: clamped.y - origin.y)
+            let next = handle.resize(original, by: delta, scale: 1)
+            guard didMove || next != original else { return }
+            if !didMove { document.beginMutatingItem() }
+            document.updateItem(id: original.id) { $0 = next }
+            phase = .resizingAnnotation(item: original, origin: origin, handle: handle, didMove: true)
+            needsDisplay = true
+
+        case .movingAnnotation(let id, let lastPoint, let didMove):
+            guard clamped != lastPoint else { return }
+            if !didMove { document.beginMutatingItem() }
+            NSCursor.closedHand.set()
             let dx = clamped.x - lastPoint.x
             let dy = clamped.y - lastPoint.y
             document.translateItem(id: id, dx: dx, dy: dy)
-            phase = .movingAnnotation(id: id, lastPoint: clamped)
+            phase = .movingAnnotation(id: id, lastPoint: clamped, didMove: true)
             needsDisplay = true
 
-        case .adjustingHighlighterEnd(let id, let adjustLeft):
-            document.updateItem(id: id) { item in
-                guard item.points.count == 2 else { return }
-                let y = item.points[0].y
-                var leftX = min(item.points[0].x, item.points[1].x)
-                var rightX = max(item.points[0].x, item.points[1].x)
-                if adjustLeft {
-                    leftX = min(clamped.x, rightX - 8)
-                } else {
-                    rightX = max(clamped.x, leftX + 8)
-                }
-                let p0 = CGPoint(x: leftX, y: y)
-                let p1 = CGPoint(x: rightX, y: y)
-                item.startPoint = p0
-                item.endPoint = p1
-                item.points = [p0, p1]
-            }
+        case .editingMarker(let original, let origin, let handle, let didMutate):
+            guard let band = original.horizontalMarker else { return }
+            let delta = CGPoint(x: clamped.x - origin.x, y: clamped.y - origin.y)
+            let next = handle?.resize(band, by: delta, inside: selectionRect) ??
+                CoordinateConverter.clampRect(band.offsetBy(dx: delta.x, dy: delta.y), inside: selectionRect)
+            guard didMutate || next != band else { return }
+            (handle?.cursor ?? .closedHand).set()
+            if !didMutate { document.beginMutatingItem() }
+            document.updateItem(id: original.id) { $0.setHorizontalMarker(next) }
+            phase = .editingMarker(item: original, origin: origin, handle: handle, didMutate: true)
             needsDisplay = true
 
         default:
@@ -442,23 +653,35 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
             phase = .editing
             isFocusLocked = false
-            hoverHierarchy = []
+            clearHoverTargets()
             showToolbar()
             scheduleBackgroundTextLineScan()
             needsDisplay = true
 
         case .movingSelection, .resizingSelection:
             phase = .editing
+            if sizeEditor != nil { needsDisplay = true; return }
             showToolbar()
             scheduleBackgroundTextLineScan()
             needsDisplay = true
 
         case .drawingAnnotation:
+            if activeTool == .pen || activeTool == .highlighter {
+                updateDrawingAnnotation(to: pt, isShift: event.modifierFlags.contains(.shift))
+            }
             commitDrawingAnnotation(disableSmartSnap: event.modifierFlags.contains(.option))
             phase = .editing
             needsDisplay = true
 
-        case .movingAnnotation, .adjustingHighlighterEnd:
+        case .erasing:
+            if let eraserStroke { document.erase(eraserStroke) }
+            eraserStroke = nil
+            phase = .editing
+            toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+            needsDisplay = true
+
+        case .movingAnnotation, .editingMarker, .resizingAnnotation:
+            refreshAnnotationToolbar()
             toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
             phase = .editing
             needsDisplay = true
@@ -466,9 +689,13 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         default:
             break
         }
+        if case .editing = phase {
+            updateCursor(for: pt, options: event.modifierFlags)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        if sizeEditor != nil { finishExactSizeEditing(apply: false); return }
         if preview != nil { endPreview(); return }
         if inlineTextView != nil {
             endTextEditing(commit: false)
@@ -501,6 +728,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             return
         }
 
+        guard sizeEditor == nil else { return }
+
         if preview != nil {
             if keyCode == 36 || keyCode == 76 { finishWithCopy() }
             else { endPreview() }
@@ -519,7 +748,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             }
             phase = .editing
             isFocusLocked = false
-            hoverHierarchy = []
+            clearHoverTargets()
             showToolbar()
             scheduleBackgroundTextLineScan()
             needsDisplay = true
@@ -541,14 +770,15 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             return
         }
 
-        // Tab / Shift+Tab：在悬停状态下在 子控件 / 内容区 / 窗口 / 全屏 层级间步进切换
+        // Tab / Shift+Tab：在当前光标下的区域层级间循环。
         if keyCode == 48, case .idleHover = phase {
-            stepHierarchy(by: mods.contains(.shift) ? -1 : 1)
+            stepHierarchy(by: mods.contains(.shift) ? 1 : -1, wraps: true)
             return
         }
 
         // 空格键：悬停时锁定/解锁当前智能对焦框（锁定后移动鼠标不漂移，但任意位置拖拽仍可自由框选）
         if keyCode == 49, case .idleHover = phase, hoveredCandidate != nil {
+            cancelPendingHover()
             isFocusLocked.toggle()
             needsDisplay = true
             return
@@ -564,6 +794,9 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         // Enter（主键盘/小键盘回车）：悬停态直接截取当前吸附窗口并复制；选区态直接复制当前选区
         if keyCode == 36 || keyCode == 76 {
             if case .idleHover = phase {
+                if !isFocusLocked, let point = hoverPoint, hoveredCandidate?.localRect.contains(point) != true {
+                    updateHoverTargets(at: point, immediate: true)
+                }
                 if let candidate = hoveredCandidate {
                     selectionRect = candidate.localRect
                     if case .regionPicker = mode {
@@ -581,10 +814,14 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
         // 悬停态按 ⌘A 全选当前屏幕
         if chars == "a" && mods.contains(.command) {
+            if case .regionPicker = mode {
+                onComplete?(.selectedRegion(capture: capture, localRect: bounds))
+                return
+            }
             selectionRect = bounds
             phase = .editing
             isFocusLocked = false
-            hoverHierarchy = []
+            clearHoverTargets()
             showToolbar()
             needsDisplay = true
             return
@@ -596,6 +833,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         if (keyCode == 51 || keyCode == 117), let selID = selectedAnnotationID {
             if document.remove(id: selID) {
                 selectedAnnotationID = nil
+                refreshAnnotationToolbar()
                 toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
                 toolbarView.updateNextStepNumber(document.nextStepNumber)
                 needsDisplay = true
@@ -668,7 +906,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             performAutoSensitiveRedaction()
             return
         }
-        if chars == "d" && mods.isEmpty {
+        if chars == "d" && mods.subtracting(.capsLock).isEmpty {
             presentExactSizeDialog()
             return
         }
@@ -678,19 +916,11 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             let toolMap: [String: AnnotationTool] = [
                 "1": .rectangle, "2": .ellipse, "3": .arrow, "4": .pen,
                 "5": .highlighter, "6": .mosaic, "7": .text, "8": .stepNumber,
-                "9": .spotlight, "m": .ruler
+                "9": .spotlight, "m": .ruler, "e": .eraser
             ]
             if let mapped = toolMap[chars] {
                 let next: AnnotationTool = (activeTool == mapped) ? .select : mapped
-                activeTool = next
-                if let remembered = toolColors[next] {
-                    activeColor = remembered
-                } else if next != .select {
-                    toolColors[next] = activeColor
-                }
-                toolbarView.setTool(next, color: activeColor)
-                toolbarView.updateNextStepNumber(document.nextStepNumber)
-                repositionToolbar()
+                selectTool(next)
                 return
             }
         }
@@ -721,6 +951,9 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     override func flagsChanged(with event: NSEvent) {
+        if case .editing = phase, let hoverPoint {
+            updateCursor(for: hoverPoint, options: event.modifierFlags)
+        }
         // 悬停态按一下 Shift 切换取色器格式（HEX / RGB / HSL）
         if case .idleHover = phase, event.modifierFlags.contains(.shift), event.keyCode == 56 || event.keyCode == 60 {
             colorFormat = colorFormat.next()
@@ -729,6 +962,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     func handleEscapeKey() {
+        if sizeEditor != nil { finishExactSizeEditing(apply: false); return }
         if preview != nil { endPreview(); return }
         scanID = nil
         if inlineTextView != nil {
@@ -740,6 +974,21 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     // MARK: - Annotations
+
+    private func selectedMarkerHandle(at point: CGPoint) -> (AnnotationItem, MarkerHandle)? {
+        guard let id = selectedAnnotationID, let item = document.item(withID: id),
+              activeTool != .eraser,
+              let band = item.horizontalMarker,
+              let handle = MarkerHandle.hit(at: point, band: band) else { return nil }
+        return (item, handle)
+    }
+
+    private func beginMarkerEdit(_ item: AnnotationItem, at point: CGPoint, handle: MarkerHandle? = nil) {
+        selectedAnnotationID = item.id
+        phase = .editingMarker(item: item, origin: point, handle: handle, didMutate: false)
+        (handle?.cursor ?? .openHand).set()
+        needsDisplay = true
+    }
 
     private func beginDrawingAnnotation(at point: CGPoint) {
         phase = .drawingAnnotation
@@ -756,8 +1005,13 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             mosaicStyle: activeMosaicStyle
         )
         if activeTool == .stepNumber {
-            item.endPoint = point
+            item.stepRadius = activeLineWidth
+            item.stepBorderHidden = activeBadgeBorderHidden
+            item.stepBorderColor = activeBadgeBorderColor
         }
+        if activeTool == .spotlight { item.spotlightOutlineWidth = activeLineWidth }
+        if activeTool == .highlighter { item.highlighterHeight = activeLineWidth }
+        if activeTool == .mosaic { item.mosaicPatternSize = activeLineWidth }
         draftAnnotation = item
         needsDisplay = true
     }
@@ -801,9 +1055,13 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     private func scheduleBackgroundTextLineScan() {
         textLineScanTask?.cancel()
+        textLineScanTask = nil
         detectedTextLineRects = []
         let rect = selectionRect
-        guard rect.width >= 30, rect.height >= 20 else { return }
+        guard rect.width >= 30, rect.height >= 20 else {
+            document.resolvePendingPenStrokes(textRows: [])
+            return
+        }
 
         let pixelRect = CoordinateConverter.viewLocalToImagePixelRect(
             localRect: rect,
@@ -811,14 +1069,15 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             imagePixelWidth: capture.cgImage.width,
             imagePixelHeight: capture.cgImage.height
         )
-        guard let crop = capture.cgImage.cropping(to: pixelRect) else { return }
+        guard let crop = capture.cgImage.cropping(to: pixelRect) else {
+            document.resolvePendingPenStrokes(textRows: [])
+            return
+        }
 
         textLineScanTask = Task { [weak self] in
-            guard let boxes = try? await OCRService.recognizeTextBoxes(in: crop, accurate: false),
-                  !Task.isCancelled
-            else { return }
-            let localRects = boxes.map { box in
-                let nr = box.normalizedRect
+            let rects = (try? await OCRService.annotationTextLineRects(in: crop)) ?? []
+            guard !Task.isCancelled else { return }
+            let localRects = rects.map { nr in
                 return CGRect(
                     x: rect.minX + nr.minX * rect.width,
                     y: rect.minY + nr.minY * rect.height,
@@ -826,14 +1085,16 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     height: nr.height * rect.height
                 )
             }
-            await MainActor.run {
-                self?.detectedTextLineRects = localRects
-            }
+            guard let self else { return }
+            self.textLineScanTask = nil
+            self.detectedTextLineRects = localRects
+            self.document.resolvePendingPenStrokes(textRows: localRects)
+            self.needsDisplay = true
         }
     }
 
     private func commitDrawingAnnotation(disableSmartSnap: Bool = false) {
-        guard var draft = draftAnnotation else { return }
+        guard let draft = draftAnnotation else { return }
         draftAnnotation = nil
 
         let shouldCommit: Bool = {
@@ -848,13 +1109,17 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         }()
 
         if shouldCommit {
-            // 智能笔迹拉直与文字行精准对齐（按住 Option 可保留纯手绘波浪线）
-            if !disableSmartSnap && (draft.tool == .pen || draft.tool == .highlighter) {
-                let outcome = StrokeSmartSnapper.snapIfAppropriate(draft, textLineRects: detectedTextLineRects)
-                draft = outcome.item
-            }
             if draft.tool == .highlighter {
-                document.addOrMergeSameColorHighlighter(draft)
+                let marks = disableSmartSnap ? [draft] : StrokeSmartSnapper.snapHighlighter(draft, textLineRects: detectedTextLineRects,
+                        heightScale: activeLineWidth / AnnotationTool.highlighter.defaultWidth)
+                document.addOrMergeSameColorHighlighters(marks.map { mark in
+                    guard let band = mark.horizontalMarker else { return mark }
+                    var fitted = mark
+                    fitted.setHorizontalMarker(CoordinateConverter.clampRect(band, inside: selectionRect))
+                    return fitted
+                })
+            } else if draft.tool == .pen && !disableSmartSnap {
+                document.addPenStroke(draft, textRows: textLineScanTask == nil ? detectedTextLineRects : nil)
             } else {
                 document.add(draft)
             }
@@ -875,9 +1140,10 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         let tv = InlineAnnotationTextView(frame: NSRect(x: point.x, y: point.y, width: min(260, maxW), height: min(38, maxH)))
         tv.isRichText = false
         tv.drawsBackground = true
-        tv.backgroundColor = NSColor.black.withAlphaComponent(0.35)
+        let background = existingItem == nil ? activeTextBackground : existingItem?.textBackgroundColor
+        tv.backgroundColor = background.flatMap { NSColor(cgColor: $0.cgColor) } ?? .clear
         tv.textColor = NSColor(cgColor: textColor.cgColor)
-        tv.insertionPointColor = .white
+        tv.insertionPointColor = tv.textColor ?? .white
         tv.font = NSFont.systemFont(ofSize: fontSz, weight: .medium)
         if let existing = existingItem {
             tv.string = existing.text
@@ -897,6 +1163,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         addSubview(tv)
         window?.makeFirstResponder(tv)
         inlineTextView = tv
+        textDidChange(Notification(name: NSText.didChangeNotification, object: tv))
+        needsDisplay = true
     }
 
     func endTextEditing(commit: Bool) {
@@ -907,6 +1175,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         inlineTextView = nil
         editingExistingTextID = nil
         window?.makeFirstResponder(self)
+        needsDisplay = true
 
         if commit {
             if let editingID {
@@ -924,7 +1193,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     lineWidth: activeLineWidth,
                     startPoint: inlineTextOrigin,
                     text: content,
-                    fontSize: currentFontSize
+                    fontSize: currentFontSize,
+                    textBackgroundColor: activeTextBackground
                 )
                 document.add(item)
                 toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
@@ -943,14 +1213,22 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     private func performUndo() {
+        #if NATIVE_GUIDE
+        guideEvent?("undo")
+        #endif
         document.undo()
+        refreshAnnotationToolbar()
         toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
         toolbarView.updateNextStepNumber(document.nextStepNumber)
         needsDisplay = true
     }
 
     private func performRedo() {
+        #if NATIVE_GUIDE
+        guideEvent?("redo")
+        #endif
         document.redo()
+        refreshAnnotationToolbar()
         toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
         toolbarView.updateNextStepNumber(document.nextStepNumber)
         needsDisplay = true
@@ -964,7 +1242,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                                               scale: capture.scaleFactor, rect: selectionRect)
     }
 
-    private func exportSelectionImage() -> CGImage? {
+    private func exportSelectionImage(keepLiveAnnotations: Bool = false) -> CGImage? {
         guard scanID == nil else {
             ToastHUD.shared.show(L10n.t("Please wait for the privacy scan", zh: "请等待隐私扫描完成后再导出"), symbol: "eye.slash")
             return nil
@@ -976,7 +1254,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             source: capture.cgImage,
             crop: selectionRect,
             scale: capture.scaleFactor,
-            items: document.items
+            items: document.items,
+            keepLiveAnnotations: keepLiveAnnotations
         )
     }
 
@@ -986,7 +1265,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     private func finishWithPin() {
-        guard let img = exportSelectionImage() else { return }
+        guard let img = exportSelectionImage(keepLiveAnnotations: true) else { return }
         let globalFrame = CoordinateConverter.viewLocalToAppKitGlobal(
             localRect: selectionRect,
             screenAppKitFrame: capture.screenFrame
@@ -1044,6 +1323,9 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     /// 一键自动识别选区内的隐私敏感信息并生成可撤销马赛克（首次使用会先引导用户确认规则配置）
     private func performAutoSensitiveRedaction() {
+        #if NATIVE_GUIDE
+        guideEvent?("mask")
+        #endif
         if !AppSettings.shared.hasConfiguredPrivacyRedaction {
             PrivacyRedactionConfigWindowController.shared.present(isFirstTime: true) { [weak self] in
                 self?.executeAutoSensitiveRedaction()
@@ -1119,74 +1401,44 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     private func presentExactSizeDialog() {
-        let scale = capture.scaleFactor
-        let curPW = Int((selectionRect.width * scale).rounded())
-        let curPH = Int((selectionRect.height * scale).rounded())
+        #if NATIVE_GUIDE
+        guideEvent?("size")
+        #endif
+        guard case .editing = phase, !selectionRect.isEmpty, sizeEditor == nil else { return }
+        endTextEditing(commit: true)
+        let editor = CaptureSizeEditor(selection: selectionRect, limits: bounds,
+            scale: capture.scaleFactor, aspectRatio: lockedAspectRatio)
+        editor.onChange = { [weak self] in self?.needsDisplay = true }
+        editor.onFinish = { [weak self] apply in self?.finishExactSizeEditing(apply: apply) }
 
-        let alert = NSAlert()
-        alert.messageText = L10n.t("Selection Size and Aspect Ratio", zh: "精确尺寸与长宽比锁定")
-        alert.informativeText = L10n.t("Enter the width and height in pixels, or lock the aspect ratio for resizing. Current scale is \(Int(scale))×.", zh: "输入目标像素宽高，或锁定后续缩放的长宽比（当前缩放倍率 \(Int(scale))x）：")
-        alert.addButton(withTitle: L10n.t("Apply", zh: "应用"))
-        alert.addButton(withTitle: L10n.t("Cancel", zh: "取消"))
+        sizeEditor = editor
+        toolbarView.isHidden = true
+        addSubview(editor)
+        editor.focusWidth()
+        needsDisplay = true
+    }
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 86))
-
-        let wLabel = NSTextField(labelWithString: L10n.t("Width (px):", zh: "宽 (px):"))
-        wLabel.frame = NSRect(x: 0, y: 56, width: 52, height: 22)
-        let wField = NSTextField(string: "\(curPW)")
-        wField.frame = NSRect(x: 54, y: 56, width: 76, height: 22)
-
-        let hLabel = NSTextField(labelWithString: L10n.t("Height (px):", zh: "高 (px):"))
-        hLabel.frame = NSRect(x: 142, y: 56, width: 52, height: 22)
-        let hField = NSTextField(string: "\(curPH)")
-        hField.frame = NSRect(x: 196, y: 56, width: 76, height: 22)
-
-        let ratioLabel = NSTextField(labelWithString: L10n.t("Aspect ratio:", zh: "长宽比:"))
-        ratioLabel.frame = NSRect(x: 0, y: 18, width: 52, height: 22)
-        let ratioPopup = NSPopUpButton(frame: NSRect(x: 54, y: 14, width: 218, height: 26), pullsDown: false)
-        let presets: [(String, CGFloat?)] = [
-            (L10n.t("Unlocked", zh: "自由比例（不锁定）"), nil),
-            (L10n.t("16:9 Widescreen", zh: "16:9 横屏"), 16.0 / 9.0),
-            (L10n.t("4:3 Slide", zh: "4:3 幻灯片"), 4.0 / 3.0),
-            (L10n.t("1:1 Square", zh: "1:1 正方形"), 1.0),
-            (L10n.t("3:4 Portrait", zh: "3:4 竖图 / 小红书"), 3.0 / 4.0),
-            (L10n.t("9:16 Phone", zh: "9:16 竖屏手机"), 9.0 / 16.0)
-        ]
-        for (title, _) in presets {
-            ratioPopup.addItem(withTitle: title)
+    private func finishExactSizeEditing(apply: Bool) {
+        guard let editor = sizeEditor else { return }
+        sizeEditor = nil
+        phase = .editing
+        window?.makeFirstResponder(self)
+        editor.removeFromSuperview()
+        if apply {
+            selectionRect = editor.previewRect
+            lockedAspectRatio = editor.ratio
+            scheduleBackgroundTextLineScan()
         }
-        if let locked = lockedAspectRatio,
-           let idx = presets.firstIndex(where: { if let r = $0.1 { return abs(r - locked) < 0.01 } else { return false } }) {
-            ratioPopup.selectItem(at: idx)
-        }
-
-        container.addSubview(wLabel)
-        container.addSubview(wField)
-        container.addSubview(hLabel)
-        container.addSubview(hField)
-        container.addSubview(ratioLabel)
-        container.addSubview(ratioPopup)
-        alert.accessoryView = container
-
-        if alert.runModal() == .alertFirstButtonReturn {
-            let chosenRatio = presets[max(ratioPopup.indexOfSelectedItem, 0)].1
-            lockedAspectRatio = chosenRatio
-
-            let newW = CGFloat(max(Int(wField.stringValue) ?? curPW, 10)) / scale
-            var newH = CGFloat(max(Int(hField.stringValue) ?? curPH, 10)) / scale
-            if let r = chosenRatio {
-                newH = newW / r
-            }
-            let updated = CGRect(origin: selectionRect.origin, size: CGSize(width: newW, height: newH))
-            selectionRect = CoordinateConverter.clampRect(updated, inside: bounds)
-            repositionToolbar()
-            needsDisplay = true
-        }
+        showToolbar()
+        needsDisplay = true
     }
 
     // MARK: - Toolbar Placement & Hit Testing
 
     private func showToolbar() {
+        #if NATIVE_GUIDE
+        guideEvent?("selection")
+        #endif
         toolbarView.isHidden = false
         repositionToolbar()
     }
@@ -1216,8 +1468,9 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     private func hitTestResizeHandle(at point: CGPoint) -> ResizeHandle? {
         let hitRadius: CGFloat = 9
+        let rect = sizeEditor?.previewRect ?? selectionRect
         for handle in ResizeHandle.allCases {
-            let c = handle.center(in: selectionRect)
+            let c = handle.center(in: rect)
             if hypot(point.x - c.x, point.y - c.y) <= hitRadius {
                 return handle
             }
@@ -1225,20 +1478,47 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         return nil
     }
 
-    private func updateCursor(for point: CGPoint) {
-        if !toolbarView.isHidden && toolbarView.frame.contains(point) {
+    private func updateCursor(for point: CGPoint, options: NSEvent.ModifierFlags = []) {
+        if let editor = sizeEditor {
+            if editor.frame.contains(point) { return }
+            setResizeCursor(for: hitTestResizeHandle(at: point))
+            return
+        }
+        if !toolbarView.isHidden && toolbarView.hitTest(point) != nil {
             NSCursor.arrow.set()
             return
         }
+        if inlineTextView?.frame.contains(point) == true {
+            NSCursor.iBeam.set()
+            return
+        }
+        if lastDimensionPillRect.contains(point) {
+            NSCursor.pointingHand.set()
+            return
+        }
+        if activeTool == .eraser, selectionRect.contains(point) {
+            NSCursor.crosshair.set()
+            return
+        }
+        let canSelect = !options.contains(.option) && activeTool != .eraser
+        if canSelect, let (_, handle) = selectedMarkerHandle(at: point) {
+            handle.cursor.set()
+            return
+        }
+        if canSelect, let id = selectedAnnotationID, let item = document.item(withID: id),
+           item.horizontalMarker == nil, let handle = AnnotationHandle.hit(at: point, item: item, scale: 1) {
+            handle.cursor.set()
+            return
+        }
         if let handle = hitTestResizeHandle(at: point) {
-            switch handle {
-            case .left, .right: NSCursor.resizeLeftRight.set()
-            case .top, .bottom: NSCursor.resizeUpDown.set()
-            default: NSCursor.crosshair.set()
-            }
+            setResizeCursor(for: handle)
             return
         }
         if selectionRect.contains(point) {
+            if canSelect, document.movableItem(at: point, selectedID: selectedAnnotationID, scale: 1) != nil {
+                NSCursor.openHand.set()
+                return
+            }
             switch activeTool {
             case .select: NSCursor.openHand.set()
             case .text:   NSCursor.iBeam.set()
@@ -1246,6 +1526,15 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             }
         } else {
             NSCursor.arrow.set()
+        }
+    }
+
+    private func setResizeCursor(for handle: ResizeHandle?) {
+        switch handle {
+        case .left, .right: NSCursor.resizeLeftRight.set()
+        case .top, .bottom: NSCursor.resizeUpDown.set()
+        case .some: NSCursor.crosshair.set()
+        case nil: NSCursor.arrow.set()
         }
     }
 
@@ -1260,6 +1549,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        lastDimensionPillRect = .zero
 
         if let preview {
             ctx.setFillColor(NSColor.black.cgColor)
@@ -1278,7 +1568,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         )
 
         // 2. 确定当前高亮的镂空矩形（选区或智能吸附预览框）
-        let activeSpotlight: CGRect? = {
+        let activeSpotlight: CGRect? = sizeEditor?.previewRect ?? {
             switch phase {
             case .idleHover:
                 return hoveredCandidate?.localRect
@@ -1295,7 +1585,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             dimPath.addRect(spot)
         }
         ctx.addPath(dimPath)
-        let dimAlpha: CGFloat = (activeSpotlight != nil) ? 0.54 : 0.42
+        let dimAlpha: CGFloat = activeSpotlight != nil ? 0.54 : 0.42
         ctx.setFillColor(NSColor.black.withAlphaComponent(dimAlpha).cgColor)
         ctx.fillPath(using: .evenOdd)
         ctx.restoreGState()
@@ -1304,7 +1594,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         if let spot = activeSpotlight, phaseKeyIsSelected {
             ctx.saveGState()
             ctx.clip(to: spot)
-            var allItems = document.items
+            var allItems = eraserStroke.map(document.previewErasing) ?? document.items
+            if let editingExistingTextID { allItems.removeAll { $0.id == editingExistingTextID } }
             if let draft = draftAnnotation {
                 allItems.append(draft)
             }
@@ -1317,14 +1608,22 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             )
 
             // 绘制当前选中标注的蓝色虚线高亮框（提示可拖拽移动 / Delete 单删 / 文字双击重编）
-            if let selID = selectedAnnotationID, let selItem = document.item(withID: selID) {
-                let b = selItem.boundingRect.insetBy(dx: -4, dy: -4)
+            if let selID = selectedAnnotationID, selID != editingExistingTextID, let selItem = document.item(withID: selID) {
+                let b = selItem.selectionFrame(scale: 1)
                 ctx.saveGState()
                 ctx.setStrokeColor(NSColor.systemCyan.cgColor)
                 ctx.setLineWidth(1.5)
                 ctx.setLineDash(phase: 0, lengths: [5, 3])
                 ctx.stroke(b)
+                if let band = selItem.horizontalMarker {
+                    MarkerHandle.draw(in: ctx, band: band)
+                } else {
+                    AnnotationHandle.draw(item: selItem, in: ctx, scale: 1)
+                }
                 ctx.restoreGState()
+            }
+            if activeTool == .eraser, let point = eraserLocation, spot.contains(point) {
+                drawEraserCursor(in: ctx, at: point, radius: activeLineWidth / 2, scale: 1)
             }
             ctx.restoreGState()
         }
@@ -1341,9 +1640,9 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     if isFocusLocked { return .systemOrange }
                     switch hoveredCandidate?.kind {
                     case .element: return .systemTeal
-                    case .content: return .systemCyan
+                    case .content, .section: return .systemCyan
                     case .window:  return .systemBlue
-                    case .screen, .none: return .systemIndigo
+                    case .none: return .systemIndigo
                     }
                 }
                 return NSColor(calibratedRed: 0.16, green: 0.65, blue: 1.0, alpha: 1.0)
@@ -1365,12 +1664,15 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             let ph = Int((spot.height * capture.scaleFactor).rounded())
             var pillText = "\(pw) × \(ph) px"
             if isHoverPreview, let candidate = hoveredCandidate {
-                let levelInfo = hoverHierarchy.count > 1 ? " (\(hoverHierarchyIndex + 1)/\(hoverHierarchy.count))" : ""
+                let levelInfo = manuallyChosenTarget != nil && hoverHierarchy.count > 1
+                    ? hoverHierarchy.firstIndex(of: candidate).map { " (\($0 + 1)/\(hoverHierarchy.count))" } ?? ""
+                    : ""
                 let lockTag = isFocusLocked ? L10n.t(" 🔒 Locked", zh: " 🔒已锁定") : ""
                 pillText = "\(candidate.label) · \(candidate.kind.title)\(levelInfo) · \(pw) × \(ph)\(lockTag)"
-            } else if lockedAspectRatio != nil {
-                pillText += L10n.t(" · Aspect locked (click to resize)", zh: " · 比例锁定（点此改尺寸）")
-            } else {
+            } else if case .editing = phase, sizeEditor == nil {
+                if lockedAspectRatio != nil {
+                    pillText += L10n.t(" · Aspect locked", zh: " · 比例锁定")
+                }
                 pillText += L10n.t(" (click or press D to resize)", zh: "（点此 / D 改尺寸）")
             }
             if isHoverPreview, Self.recentRegion?.displayID == capture.displayID {
@@ -1385,10 +1687,13 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     pillText += L10n.t(" · Tab Review · 6 Mask · P Preview / Esc Back", zh: " · Tab 逐处复核 · 6 补框 · P 预览 / Esc 返回")
                 }
             }
-            lastDimensionPillRect = drawDimensionPill(text: pillText, above: spot, in: ctx)
+            let pillRect = drawDimensionPill(text: pillText, above: spot, in: ctx)
 
             // 在编辑态绘制 8 个控制点
-            if case .editing = phase {
+            if sizeEditor != nil {
+                drawResizeHandles(for: spot, accent: borderColor, in: ctx)
+            } else if case .editing = phase {
+                lastDimensionPillRect = pillRect
                 drawResizeHandles(for: spot, accent: borderColor, in: ctx)
             }
         }
@@ -1403,7 +1708,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             }
         }()
 
-        if showMagnifier, let pt = hoverPoint {
+        if showMagnifier, sizeEditor == nil, let pt = hoverPoint {
             if case .idleHover = phase {
                 drawCrosshair(at: pt, in: ctx)
             }
@@ -1629,7 +1934,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 }
 
 /// 支持 Esc 取消与 ⌘Enter 快速提交的内联文字标注输入框
-private final class InlineAnnotationTextView: NSTextView {
+final class InlineAnnotationTextView: NSTextView {
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
 

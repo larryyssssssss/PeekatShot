@@ -18,6 +18,10 @@ final class PinManager: ObservableObject {
         controllers.compactMap { $0.window?.windowNumber }
     }
 
+    var visibleActionsWindowNumbers: [Int] {
+        controllers.compactMap(\.visibleActionsWindowNumber)
+    }
+
     var hasClickThroughPins: Bool {
         controllers.contains { $0.isClickThrough }
     }
@@ -123,11 +127,7 @@ final class PinManager: ObservableObject {
         }
         allPinsHidden.toggle()
         for c in controllers {
-            if allPinsHidden {
-                c.window?.orderOut(nil)
-            } else {
-                c.window?.orderFrontRegardless()
-            }
+            c.setPinVisible(!allPinsHidden)
         }
         ToastHUD.shared.show(allPinsHidden ? L10n.t("Hid all pins (\(controllers.count))", zh: "已隐藏全部贴图（\(controllers.count)）") : L10n.t("Restored all pins (\(controllers.count))", zh: "已恢复显示全部贴图（\(controllers.count)）"), symbol: "pin.fill", accent: .systemOrange)
     }

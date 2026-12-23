@@ -23,7 +23,13 @@ final class ProjectPrivacyTests: XCTestCase {
         CapturePrivacy.enabled = true
         XCTAssertNil(history.record(cgImage: image, source: .ocr, ocrText: "sample"))
         CapturePrivacy.enabled = false
-        let copy = try XCTUnwrap(EditableCapture.render(source: image, crop: crop, scale: 2, items: []))
+        let mark = AnnotationItem(tool: .highlighter, color: RGBAColor(r: 255, g: 204, b: 0),
+                                  points: [CGPoint(x: 10, y: 20), CGPoint(x: 35, y: 20)])
+        let copy = try XCTUnwrap(EditableCapture.render(source: image, crop: crop, scale: 2, items: [mark],
+                                                        keepLiveAnnotations: true))
+        let pinDraft = try XCTUnwrap(EditableCapture.draft(copy))
+        XCTAssertEqual(pinDraft.items.map(\.id), [mark.id])
+        XCTAssertTrue(CapturePrivacy.isPrivate(pinDraft.base))
         XCTAssertNil(history.record(cgImage: copy, source: .pin))
         let store = AIChatSessionStore(directory: url, ephemeral: true)
         let id = store.createNewSession().id

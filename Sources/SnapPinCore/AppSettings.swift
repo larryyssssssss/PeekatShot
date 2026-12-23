@@ -134,7 +134,16 @@ public struct TranslationProviderConfig: Codable, Equatable, Sendable {
 
 /// 全局应用配置（默认所有全局快捷键为空，由用户在设置页手动录制绑定）
 public final class AppSettings: ObservableObject {
+    #if NATIVE_GUIDE
+    private struct GuideVault: ProviderVault {
+        func read() throws -> Data? { nil }
+        func write(_ data: Data) throws {}
+        func remove() throws {}
+    }
+    public static let shared = AppSettings(defaults: .standard, vault: GuideVault())
+    #else
     public static let shared = AppSettings()
+    #endif
 
     private let defaults: UserDefaults
     private let keyPrefix = "com.snappin.settings."
@@ -157,6 +166,16 @@ public final class AppSettings: ObservableObject {
     @Published public var includeCursorInCapture: Bool {
         didSet { defaults.set(includeCursorInCapture, forKey: keyPrefix + "includeCursorInCapture") }
     }
+    public var lastShapeTool: AnnotationTool {
+        get {
+            defaults.string(forKey: keyPrefix + "lastShapeTool") == AnnotationTool.ellipse.rawValue ? .ellipse : .rectangle
+        }
+        set {
+            guard newValue == .rectangle || newValue == .ellipse else { return }
+            defaults.set(newValue.rawValue, forKey: keyPrefix + "lastShapeTool")
+        }
+    }
+
     @Published public var defaultColorFormat: ColorFormat {
         didSet { defaults.set(defaultColorFormat.rawValue, forKey: keyPrefix + "defaultColorFormat") }
     }

@@ -326,7 +326,9 @@ private struct CaptureSettingsTab: View {
         Form {
             Section(L10n.t("Selection and Snapping", zh: "智能吸附与取景")) {
                 Toggle(L10n.t("Snap to window edges", zh: "启用窗口边界自动吸附"), isOn: $settings.enableWindowSnapping)
-                Toggle(L10n.t("Snap to interface elements with Tab (requires Accessibility)", zh: "启用 UI 控件级精准吸附（需开启「辅助功能」权限，悬停按 Tab 切换）"), isOn: $settings.enableElementSnapping)
+                Toggle(L10n.t("Snap to controls when hovering (requires Accessibility)", zh: "悬停时自动吸附控件（需要辅助功能权限）"), isOn: $settings.enableElementSnapping)
+                Text(L10n.t("Hover to select larger regions. Press Tab for finer targets, ⇧Tab for larger ones, or ⌘A for the screen.", zh: "悬停优先吸附较大区域。Tab 细选，⇧Tab 切到更大区域，⌘A 选择整屏。"))
+                    .foregroundStyle(.secondary)
                 Toggle(L10n.t("Include the pointer in captures", zh: "截屏画面包含鼠标指针"), isOn: $settings.includeCursorInCapture)
             }
 

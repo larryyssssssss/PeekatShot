@@ -29,11 +29,13 @@ struct EditableCapture: Sendable {
     private final class Box { let value: EditableCapture; init(_ value: EditableCapture) { self.value = value } }
     @MainActor static func draft(_ image: CGImage) -> EditableCapture? { drafts.object(forKey: image)?.value }
 
-    @MainActor static func render(source: CGImage, crop: CGRect, scale: CGFloat, items: [AnnotationItem]) -> CGImage? {
+    @MainActor static func render(source: CGImage, crop: CGRect, scale: CGFloat, items: [AnnotationItem],
+                                  keepLiveAnnotations: Bool = false) -> CGImage? {
         guard let result = AnnotationRenderer.exportCompositeImage(sourceImage: source, cropLocalRect: crop, scaleFactor: scale, items: items) else { return nil }
         CapturePrivacy.inherit(source, to: result)
-        if enabled, !CapturePrivacy.isPrivate(result),
+        if keepLiveAnnotations || (enabled && !CapturePrivacy.isPrivate(result)),
            let project = make(source: source, crop: crop, scale: scale, items: items) {
+            CapturePrivacy.inherit(source, to: project.base)
             drafts.setObject(Box(project), forKey: result)
         }
         return result
@@ -53,7 +55,12 @@ struct EditableCapture: Sendable {
             copy.endPoint = pixel(item.endPoint)
             copy.points = item.points.map(pixel)
             copy.lineWidth *= scale
+            copy.highlighterHeight = item.highlighterHeight.map { $0 * scale }
             copy.fontSize *= scale
+            copy.mosaicPatternSize = item.mosaicPatternSize.map { $0 * scale }
+            copy.spotlightOutlineWidth = item.spotlightOutlineWidth.map { $0 * scale }
+            if item.tool == .stepNumber { copy.stepRadius = item.badgeRadius * scale }
+            copy.transformErasures(scaleX: scale, scaleY: scale, point: pixel)
             return copy
         })
     }

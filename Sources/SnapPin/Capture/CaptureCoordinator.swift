@@ -49,8 +49,12 @@ final class CaptureCoordinator {
             regionPickerCallback = nil
         }
 
-        // 仅排除临时快捷悬浮卡片和 Toast 气泡；保留 PeekatShot 的翻译/贴图/设置/OCR/历史等所有主体窗口供正常截屏与吸附！
+        // 排除临时浮层，保留贴图及其他主体窗口。
         var excludedTransientWindows = Set(QuickAccessOverlayController.shared.activeWindowNumbers)
+        excludedTransientWindows.formUnion(PinManager.shared.visibleActionsWindowNumbers)
+        if let recentWindow = RecentHistoryController.shared.visibleWindowNumber {
+            excludedTransientWindows.insert(recentWindow)
+        }
         if let toastNum = ToastHUD.shared.activeWindowNumber {
             excludedTransientWindows.insert(toastNum)
         }
@@ -109,6 +113,7 @@ final class CaptureCoordinator {
             win.orderFrontRegardless()
             if capture.screenFrame.contains(mouseLocation) {
                 primaryWindow = win
+                win.canvasView.beginHover(atScreenPoint: mouseLocation)
             }
         }
 

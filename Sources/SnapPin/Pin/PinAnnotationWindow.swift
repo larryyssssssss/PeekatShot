@@ -39,6 +39,7 @@ final class PinAnnotationWindowController: NSWindowController, NSWindowDelegate 
         }
         panel.level = .floating + 1
         panel.isReleasedWhenClosed = false
+        panel.acceptsMouseMovedEvents = true
         panel.minSize = NSSize(width: minW, height: 260)
 
         super.init(window: panel)
@@ -79,22 +80,30 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     private let standalone: Bool
     private var selected: UUID?
     private var dragOrigin: CGPoint?
+    private var markerResize: (band: CGRect, handle: MarkerHandle)?
     private var hasMoved = false
+    private var annotationResize: (item: AnnotationItem, handle: AnnotationHandle)?
     private var editing: UUID?
     private var activeTool: AnnotationTool = .arrow
-    private var activeColor: RGBAColor = RGBAColor(r: 255, g: 59, b: 48)
-    private var toolColors: [AnnotationTool: RGBAColor] = [
-        .highlighter: RGBAColor(r: 255, g: 204, b: 0),
-        .ruler: RGBAColor(r: 10, g: 132, b: 255)
-    ]
-    private var activeLineWidth: CGFloat = 3.5
+    private var activeColor = AnnotationTool.defaultColor
+    private var activeTextBackground: RGBAColor?
+    private var toolColors: [AnnotationTool: RGBAColor] = [:]
+    private var toolWidths: [AnnotationTool: CGFloat] = [:]
+    private var activeLineWidth: CGFloat { toolWidths[activeTool] ?? activeTool.defaultWidth }
+    private var eraserStroke: AnnotationErasure?
+    private var eraserLocation: CGPoint?
     private var activeIsFilled: Bool = false
+    private var activeBadgeBorderHidden = false
+    private var activeBadgeBorderColor: RGBAColor?
     private var activeMosaicStyle: MosaicStyle = .pixelate
     private var draftItem: AnnotationItem?
+    private var textLineRects: [CGRect]?
+    private var textLineScanStarted = false
 
     private var toolbarView: CaptureToolbarView!
     private var inlineTextView: NSTextView?
     private var inlineTextOrigin: CGPoint = .zero
+    private var trackingArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -114,6 +123,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         self.onCancel = onCancel
         super.init(frame: frame)
         setupToolbar()
+        scanTextLinesIfNeeded()
     }
 
     @available(*, unavailable)
@@ -142,30 +152,112 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         CGFloat(sourceCGImage.width) / max(imageDisplayRect.width, 1)
     }
 
+    private var imageBounds: CGRect {
+        CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height)
+    }
+
+    private func scanTextLinesIfNeeded() {
+        guard !textLineScanStarted else { return }
+        textLineScanStarted = true
+        textLineRects = nil
+        let source = sourceCGImage
+        let bounds = imageBounds
+        Task { [weak self] in
+            let result = try? await OCRService.annotationTextLineRects(in: source)
+            guard let self else { return }
+            let rects = (result ?? []).map { rect in
+                CGRect(x: rect.minX * bounds.width, y: rect.minY * bounds.height,
+                       width: rect.width * bounds.width, height: rect.height * bounds.height)
+            }
+            self.textLineScanStarted = result != nil
+            self.textLineRects = rects
+            self.document.resolvePendingPenStrokes(textRows: rects)
+            self.needsDisplay = true
+        }
+    }
+
+    private func selectTool(_ tool: AnnotationTool) {
+        endTextEditing(commit: true)
+        selected = nil
+        activeTool = tool
+        activeColor = toolColors[tool] ?? tool.initialColor
+        if tool == .pen || tool == .highlighter { scanTextLinesIfNeeded() }
+        refreshAnnotationToolbar()
+        needsDisplay = true
+    }
+
+    private func refreshAnnotationToolbar() {
+        if let id = selected, let item = document.item(withID: id) {
+            toolbarView.showSelection(item, scale: imageToViewScale)
+        } else {
+            toolbarView.setTool(activeTool, color: activeColor, width: activeLineWidth,
+                                filled: activeTool == .stepNumber ? activeBadgeBorderHidden : activeIsFilled,
+                                style: activeMosaicStyle, borderColor: activeBadgeBorderColor,
+                                textBackground: activeTextBackground)
+        }
+        toolbarView.updateNextStepNumber(document.nextStepNumber)
+        layoutToolbar()
+    }
+
+    @discardableResult
+    private func editSelected(_ mutation: (inout AnnotationItem) -> Void) -> Bool {
+        guard let id = selected, document.item(withID: id) != nil else { return false }
+        document.editItem(id: id, mutation)
+        toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+        needsDisplay = true
+        return true
+    }
+
     private func setupToolbar() {
         let callbacks = CaptureToolbarView.Callbacks(
-            onSelectTool: { [weak self] tool in
-                guard let self else { return }
-                self.endTextEditing(commit: true)
-                self.activeTool = tool
-                if let c = self.toolColors[tool] {
-                    self.activeColor = c
-                    self.toolbarView.setTool(tool, color: c)
-                } else {
-                    self.toolColors[tool] = self.activeColor
-                }
-                self.toolbarView.updateNextStepNumber(self.document.nextStepNumber)
-                self.layoutToolbar()
-            },
+            onSelectTool: { [weak self] in self?.selectTool($0) },
             onColorChanged: { [weak self] color in
                 guard let self else { return }
-                self.activeColor = color
-                self.toolColors[self.activeTool] = color
-                self.inlineTextView?.textColor = NSColor(cgColor: color.cgColor)
+                if !self.editSelected({
+                    $0.color = color
+                    if $0.tool == .spotlight, $0.spotlightOutlineWidth == nil { $0.spotlightOutlineWidth = 1.5 }
+                }) {
+                    self.activeColor = color
+                    self.toolColors[self.activeTool] = color
+                }
+                if let editor = self.inlineTextView, let textColor = NSColor(cgColor: color.cgColor) {
+                    editor.textColor = textColor
+                    editor.insertionPointColor = textColor
+                }
             },
-            onLineWidthChanged: { [weak self] w in self?.activeLineWidth = w },
-            onFilledChanged: { [weak self] f in self?.activeIsFilled = f },
-            onMosaicStyleChanged: { [weak self] s in self?.activeMosaicStyle = s },
+            onTextBackgroundChanged: { [weak self] color in
+                guard let self else { return }
+                if !self.editSelected({ $0.textBackgroundColor = color }) {
+                    self.activeTextBackground = color
+                }
+                self.inlineTextView?.backgroundColor = color.flatMap { NSColor(cgColor: $0.cgColor) } ?? .clear
+            },
+            onBadgeBorderColorChanged: { [weak self] color in
+                guard let self else { return }
+                if !self.editSelected({ $0.stepBorderColor = color }) { self.activeBadgeBorderColor = color }
+            },
+            onLineWidthChanged: { [weak self] width in
+                guard let self else { return }
+                if !self.editSelected({ $0.applyWidth(width, viewScale: self.imageToViewScale) }) {
+                    self.toolWidths[self.activeTool] = width
+                }
+                self.inlineTextView?.font = .systemFont(ofSize: 14 + width * 2.2, weight: .medium)
+                self.needsDisplay = true
+            },
+            onFilledChanged: { [weak self] filled in
+                guard let self else { return }
+                if !self.editSelected({
+                    if $0.tool == .stepNumber { $0.stepBorderHidden = filled }
+                    else { $0.isFilled = filled }
+                }) {
+                    if self.activeTool == .stepNumber { self.activeBadgeBorderHidden = filled }
+                    else { self.activeIsFilled = filled }
+                }
+            },
+            onMosaicStyleChanged: { [weak self] style in
+                guard let self else { return }
+                if !self.editSelected({ $0.mosaicStyle = style }) { self.activeMosaicStyle = style }
+            },
             onUndo: { [weak self] in self?.performUndo() },
             onRedo: { [weak self] in self?.performRedo() },
             onOCR: { [weak self] in self?.runOCR() },
@@ -177,7 +269,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             },
             onPin: { [weak self] in
                 guard let self else { return }
-                if self.standalone, let img = self.exportAnnotatedImage() {
+                if self.standalone, let img = self.exportAnnotatedImage(keepLiveAnnotations: true) {
                     HistoryManager.shared.record(cgImage: img, source: .pin)
                     PinManager.shared.pin(cgImage: img)
                     self.onCancel()
@@ -194,7 +286,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             onCopy: { [weak self] in self?.commitAndClose() }
         )
         toolbarView = CaptureToolbarView(callbacks: callbacks)
-        toolbarView.setTool(.arrow, color: activeColor)
+        toolbarView.setTool(.arrow, color: activeColor, width: activeLineWidth)
         addSubview(toolbarView)
         layoutToolbar()
     }
@@ -223,7 +315,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if toolbarView.frame.contains(pt) { return }
+        if toolbarView.hitTest(pt) != nil { return }
 
         if let tv = inlineTextView {
             if tv.frame.contains(pt) { return }
@@ -235,22 +327,48 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         guard r.contains(pt) else { return }
         window?.makeFirstResponder(self)
         let local = viewPointToImageLocal(pt)
-        selected = nil
-        needsDisplay = true
-        if !event.modifierFlags.contains(.option),
-           let id = document.hitTestTopmost(at: local), let hit = document.item(withID: id) {
-            selected = id
+        if activeTool == .eraser {
+            eraserStroke = AnnotationErasure(at: local, radius: activeLineWidth * imageToViewScale / 2)
+            eraserLocation = local
+            needsDisplay = true
+            return
+        }
+        let canSelect = !event.modifierFlags.contains(.option)
+        if canSelect, let id = selected, let item = document.item(withID: id) {
+            if let band = item.horizontalMarker {
+                if let handle = MarkerHandle.hit(at: local, band: band, scale: imageToViewScale) {
+                    handle.cursor.set()
+                    markerResize = (band, handle)
+                    dragOrigin = local
+                    hasMoved = false
+                    return
+                }
+            } else if let handle = AnnotationHandle.hit(at: local, item: item, scale: imageToViewScale) {
+                handle.cursor.set()
+                annotationResize = (item, handle)
+                dragOrigin = local
+                hasMoved = false
+                return
+            }
+        }
+        if canSelect, let hit = document.movableItem(at: local, selectedID: selected, scale: imageToViewScale) {
+            selected = hit.id
+            refreshAnnotationToolbar()
             if event.clickCount >= 2, hit.tool == .text {
                 beginTextEditing(at: CGPoint(x: r.minX + hit.startPoint.x / imageToViewScale,
-                                             y: r.minY + hit.startPoint.y / imageToViewScale))
-                editing = id
-                inlineTextView?.string = hit.text
-                inlineTextView?.selectAll(nil)
+                                             y: r.minY + hit.startPoint.y / imageToViewScale), item: hit)
             } else {
+                NSCursor.openHand.set()
                 dragOrigin = local
                 hasMoved = false
             }
+            needsDisplay = true
             return
+        }
+        if selected != nil {
+            selected = nil
+            refreshAnnotationToolbar()
+            needsDisplay = true
         }
         guard activeTool != .select else { return }
 
@@ -261,7 +379,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
 
         let imgPt = viewPointToImageLocal(pt)
         let scaledLineW = activeLineWidth * imageToViewScale
-        draftItem = AnnotationItem(
+        var item = AnnotationItem(
             tool: activeTool,
             color: activeColor,
             lineWidth: scaledLineW,
@@ -273,15 +391,98 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             stepNumber: document.nextStepNumber,
             mosaicStyle: activeMosaicStyle
         )
+        if activeTool == .stepNumber {
+            item.stepRadius = activeLineWidth * imageToViewScale
+            item.stepBorderHidden = activeBadgeBorderHidden
+            item.stepBorderColor = activeBadgeBorderColor
+        }
+        if activeTool == .spotlight { item.spotlightOutlineWidth = scaledLineW }
+        if activeTool == .highlighter { item.highlighterHeight = activeLineWidth * imageToViewScale }
+        if activeTool == .mosaic { item.mosaicPatternSize = activeLineWidth * imageToViewScale }
+        draftItem = item
         needsDisplay = true
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if activeTool == .eraser {
+            eraserLocation = viewPointToImageLocal(point)
+            needsDisplay = true
+        }
+        updateCursor(at: point, options: event.modifierFlags)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard dragOrigin == nil, draftItem == nil, eraserStroke == nil, let window else { return }
+        updateCursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil), options: event.modifierFlags)
+    }
+
+    private func updateCursor(at point: CGPoint, options: NSEvent.ModifierFlags = []) {
+        guard toolbarView.hitTest(point) == nil else { NSCursor.arrow.set(); return }
+        if inlineTextView?.frame.contains(point) == true {
+            NSCursor.iBeam.set()
+            return
+        }
+        guard imageDisplayRect.contains(point) else { NSCursor.arrow.set(); return }
+        if activeTool != .eraser && !options.contains(.option) {
+            let local = viewPointToImageLocal(point)
+            let scale = imageToViewScale
+            if let selected, let item = document.item(withID: selected) {
+                if let band = item.horizontalMarker {
+                    if let handle = MarkerHandle.hit(at: local, band: band, scale: scale) {
+                        handle.cursor.set()
+                        return
+                    }
+                } else if let handle = AnnotationHandle.hit(at: local, item: item, scale: scale) {
+                    handle.cursor.set()
+                    return
+                }
+            }
+            if document.movableItem(at: local, selectedID: selected, scale: scale) != nil {
+                NSCursor.openHand.set()
+                return
+            }
+        }
+        switch activeTool {
+        case .select: NSCursor.arrow.set()
+        case .text: NSCursor.iBeam.set()
+        default: NSCursor.crosshair.set()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        if eraserStroke != nil {
+            let point = viewPointToImageLocal(convert(event.locationInWindow, from: nil))
+            let clamped = CGPoint(x: min(max(point.x, 0), imageBounds.maxX), y: min(max(point.y, 0), imageBounds.maxY))
+            if eraserStroke?.points.last != clamped { eraserStroke?.points.append(clamped) }
+            eraserLocation = clamped
+            needsDisplay = true
+            return
+        }
         if let id = selected, let origin = dragOrigin {
             let pt = viewPointToImageLocal(convert(event.locationInWindow, from: nil))
             if !hasMoved { document.beginMutatingItem(); hasMoved = true }
-            document.translateItem(id: id, dx: pt.x - origin.x, dy: pt.y - origin.y)
-            dragOrigin = pt
+            let delta = CGPoint(x: pt.x - origin.x, y: pt.y - origin.y)
+            if let resize = annotationResize {
+                let item = resize.handle.resize(resize.item, by: delta, scale: imageToViewScale)
+                document.updateItem(id: id) { $0 = item }
+            } else if let resize = markerResize {
+                let band = resize.handle.resize(resize.band, by: delta, inside: imageBounds)
+                document.updateItem(id: id) { $0.setHorizontalMarker(band) }
+            } else {
+                NSCursor.closedHand.set()
+                document.translateItem(id: id, dx: delta.x, dy: delta.y)
+                dragOrigin = pt
+            }
             toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
             needsDisplay = true
             return
@@ -321,16 +522,46 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        defer { updateCursor(at: convert(event.locationInWindow, from: nil), options: event.modifierFlags) }
         dragOrigin = nil
+        markerResize = nil
+        annotationResize = nil
+        if hasMoved { refreshAnnotationToolbar() }
+        hasMoved = false
+        if let eraserStroke {
+            document.erase(eraserStroke)
+            self.eraserStroke = nil
+            toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+            needsDisplay = true
+            return
+        }
         guard var draft = draftItem else { return }
+        if draft.tool == .pen || draft.tool == .highlighter {
+            let end = viewPointToImageLocal(convert(event.locationInWindow, from: nil))
+            if end != draft.points.last {
+                draft.points.append(end)
+                draft.endPoint = end
+            }
+        }
         draftItem = nil
         let valid = (draft.tool == .stepNumber) || (draft.tool == .pen || draft.tool == .highlighter)
             || hypot(draft.endPoint.x - draft.startPoint.x, draft.endPoint.y - draft.startPoint.y) >= 3
         if valid {
-            if !event.modifierFlags.contains(.option) && (draft.tool == .pen || draft.tool == .highlighter) {
-                draft = StrokeSmartSnapper.snapIfAppropriate(draft, textLineRects: []).item
+            if draft.tool == .highlighter {
+                let marks = event.modifierFlags.contains(.option) ? [draft] :
+                    StrokeSmartSnapper.snapHighlighter(draft, textLineRects: textLineRects ?? [],
+                        heightScale: activeLineWidth / AnnotationTool.highlighter.defaultWidth)
+                document.addOrMergeSameColorHighlighters(marks.map { mark in
+                    guard let band = mark.horizontalMarker else { return mark }
+                    var fitted = mark
+                    fitted.setHorizontalMarker(CoordinateConverter.clampRect(band, inside: imageBounds))
+                    return fitted
+                })
+            } else if draft.tool == .pen && !event.modifierFlags.contains(.option) {
+                document.addPenStroke(draft, textRows: textLineRects)
+            } else {
+                document.add(draft)
             }
-            document.add(draft)
             toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
             toolbarView.updateNextStepNumber(document.nextStepNumber)
         }
@@ -347,11 +578,13 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         if [51,117].contains(event.keyCode), let id = selected {
             document.remove(id: id)
             selected = nil
+            refreshAnnotationToolbar()
             toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
             toolbarView.updateNextStepNumber(document.nextStepNumber)
             needsDisplay = true
             return
         }
+        if mods.isEmpty && chars == "e" { selectTool(activeTool == .eraser ? .select : .eraser); return }
         if event.keyCode == 53 { onCancel(); return }
         if event.keyCode == 36 || event.keyCode == 76 { commitAndClose(); return }
         if mods.contains(.command) && chars == "z" {
@@ -361,25 +594,32 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         super.keyDown(with: event)
     }
 
-    private func beginTextEditing(at viewPt: CGPoint) {
+    private func beginTextEditing(at viewPt: CGPoint, item: AnnotationItem? = nil) {
         endTextEditing(commit: true)
+        editing = item?.id
         inlineTextOrigin = viewPointToImageLocal(viewPt)
 
-        let tv = NSTextView(frame: NSRect(x: viewPt.x, y: viewPt.y, width: 180, height: 32))
+        let tv = InlineAnnotationTextView(frame: NSRect(x: viewPt.x, y: viewPt.y, width: 180, height: 32))
         tv.isRichText = false
         tv.drawsBackground = true
-        tv.backgroundColor = NSColor.black.withAlphaComponent(0.42)
-        tv.textColor = NSColor(cgColor: activeColor.cgColor)
-        tv.insertionPointColor = .white
-        tv.font = NSFont.systemFont(ofSize: 14 + activeLineWidth * 2.2, weight: .medium)
+        let background = item == nil ? activeTextBackground : item?.textBackgroundColor
+        tv.backgroundColor = background.flatMap { NSColor(cgColor: $0.cgColor) } ?? .clear
+        tv.textColor = NSColor(cgColor: (item?.color ?? activeColor).cgColor)
+        tv.insertionPointColor = tv.textColor ?? .white
+        tv.font = NSFont.systemFont(ofSize: item.map { $0.fontSize / imageToViewScale } ?? (14 + activeLineWidth * 2.2), weight: .medium)
+        tv.string = item?.text ?? ""
         tv.wantsLayer = true
         tv.layer?.cornerRadius = 5
         tv.layer?.borderWidth = 1
         tv.layer?.borderColor = NSColor.white.withAlphaComponent(0.6).cgColor
         tv.delegate = self
+        tv.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
+        tv.onCancel = { [weak self] in self?.endTextEditing(commit: false) }
         addSubview(tv)
         window?.makeFirstResponder(tv)
         inlineTextView = tv
+        needsDisplay = true
+        if item != nil { tv.selectAll(nil) }
     }
 
     private func endTextEditing(commit: Bool) {
@@ -388,6 +628,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         tv.removeFromSuperview()
         inlineTextView = nil
         window?.makeFirstResponder(self)
+        needsDisplay = true
 
         if let id = editing {
             editing = nil
@@ -406,7 +647,8 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
                 lineWidth: activeLineWidth * imageToViewScale,
                 startPoint: inlineTextOrigin,
                 text: content,
-                fontSize: (14 + activeLineWidth * 2.2) * imageToViewScale
+                fontSize: (14 + activeLineWidth * 2.2) * imageToViewScale,
+                textBackgroundColor: activeTextBackground
             )
             document.add(item)
             toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
@@ -416,6 +658,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
 
     private func performUndo() {
         document.undo()
+        refreshAnnotationToolbar()
         toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
         toolbarView.updateNextStepNumber(document.nextStepNumber)
         needsDisplay = true
@@ -423,23 +666,25 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
 
     private func performRedo() {
         document.redo()
+        refreshAnnotationToolbar()
         toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
         toolbarView.updateNextStepNumber(document.nextStepNumber)
         needsDisplay = true
     }
 
-    private func exportAnnotatedImage() -> CGImage? {
+    private func exportAnnotatedImage(keepLiveAnnotations: Bool = false) -> CGImage? {
         endTextEditing(commit: true)
         return EditableCapture.render(
             source: sourceCGImage,
-            crop: CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height),
+            crop: imageBounds,
             scale: 1.0,
-            items: document.items
+            items: document.items,
+            keepLiveAnnotations: keepLiveAnnotations
         )
     }
 
     private func commitAndClose() {
-        guard let img = exportAnnotatedImage() else { onCancel(); return }
+        guard let img = exportAnnotatedImage(keepLiveAnnotations: !standalone) else { onCancel(); return }
         onCommit(img)
     }
 
@@ -472,7 +717,8 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         ctx.translateBy(x: r.minX, y: r.minY)
         let invScale = 1.0 / imageToViewScale
         ctx.scaleBy(x: invScale, y: invScale)
-        var all = document.items
+        var all = eraserStroke.map(document.previewErasing) ?? document.items
+        if let editing { all.removeAll { $0.id == editing } }
         if let d = draftItem { all.append(d) }
         AnnotationRenderer.render(
             items: all,
@@ -481,11 +727,19 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             imageScale: 1.0,
             canvasBounds: CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height)
         )
-        if let id = selected, let item = document.item(withID: id) {
+        if let id = selected, id != editing, let item = document.item(withID: id) {
             ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setLineWidth(imageToViewScale)
             ctx.setLineDash(phase: 0, lengths: [4 * imageToViewScale, 3 * imageToViewScale])
-            ctx.stroke(item.boundingRect.insetBy(dx: -3, dy: -3))
+            ctx.stroke(item.selectionFrame(scale: imageToViewScale))
+            if let band = item.horizontalMarker {
+                MarkerHandle.draw(in: ctx, band: band, scale: imageToViewScale)
+            } else {
+                AnnotationHandle.draw(item: item, in: ctx, scale: imageToViewScale)
+            }
+        }
+        if activeTool == .eraser, let point = eraserLocation, imageBounds.contains(point) {
+            drawEraserCursor(in: ctx, at: point, radius: activeLineWidth * imageToViewScale / 2, scale: imageToViewScale)
         }
         ctx.restoreGState()
     }

@@ -14,26 +14,45 @@ struct DetectedWindowInfo: Sendable {
     let layer: Int
 }
 
-/// 智能自动对焦候选区域（支持子控件 → 内容区 → 窗口边框 → 全屏多层级切换）
+/// 智能自动对焦候选区域（子控件 → 内容区 → 整窗）
 struct SnapCandidate: Equatable {
     enum Kind {
         case element
         case content
+        case section
         case window
-        case screen
 
         var title: String {
             switch self {
             case .element: return L10n.t("Element", zh: "控件")
             case .content: return L10n.t("Content Area", zh: "内容区")
+            case .section: return L10n.t("Page Section", zh: "页面区块")
             case .window: return L10n.t("Window", zh: "窗口")
-            case .screen: return L10n.t("Full Screen", zh: "全屏")
             }
         }
     }
     let kind: Kind
     let localRect: CGRect
     let label: String
+    var role: String? = nil
+
+    var isAutomaticTarget: Bool {
+        switch kind {
+        case .window, .section:
+            return true
+        case .content:
+            return localRect.width >= 120 && localRect.height >= 64
+        case .element:
+            switch role {
+            case "AXGroup":
+                return localRect.width >= 220 && localRect.height >= 140
+            case "AXPane", "AXSplitGroup", "AXLayoutArea", "AXList":
+                return localRect.width >= 160 && localRect.height >= 96
+            default:
+                return false
+            }
+        }
+    }
 }
 
 /// 窗口级（CGWindowListCopyWindowInfo）与多层级控件/内容区（AXUIElement）智能对焦引擎
@@ -42,30 +61,66 @@ final class WindowDetector {
     private let primaryScreenHeight: CGFloat
     private var lastAXQueryTime: CFAbsoluteTime = 0
     private var lastAXPoint: CGPoint = .zero
+    private var lastAXWindowID: CGWindowID?
     private var cachedAXChain: [SnapCandidate] = []
+    private var webWindows: Set<CGWindowID> = []
+    private var knownWebHosts: [pid_t: Bool] = [:]
 
-    init(excludingWindowNumbers: Set<Int> = []) {
-        self.primaryScreenHeight = NSScreen.screens.first?.frame.height
-            ?? CGDisplayBounds(CGMainDisplayID()).height
-        self.windows = Self.snapshotWindows(excludingWindowNumbers: excludingWindowNumbers)
+    struct WebScope: Sendable {
+        let windowID: CGWindowID
+        let rect: CGRect
     }
 
-    private static func snapshotWindows(excludingWindowNumbers: Set<Int>) -> [DetectedWindowInfo] {
-        guard let rawList = CGWindowListCopyWindowInfo(
+    func webScope(at point: CGPoint, screenFrame: CGRect, viewBounds: CGRect) -> WebScope? {
+        let quartzPoint = CoordinateConverter.viewLocalToQuartz(
+            localPoint: point, screenAppKitFrame: screenFrame, primaryScreenHeight: primaryScreenHeight
+        )
+        guard let window = windows.first(where: { $0.quartzRect.contains(quartzPoint) }) else { return nil }
+        if !webWindows.contains(window.windowID) {
+            if knownWebHosts[window.ownerPID] == nil {
+                let identifier = NSRunningApplication(processIdentifier: window.ownerPID)?.bundleIdentifier
+                knownWebHosts[window.ownerPID] = identifier == "com.openai.codex" || identifier == "com.openai.chat"
+            }
+            guard knownWebHosts[window.ownerPID] == true else { return nil }
+        }
+        let rect = CoordinateConverter.quartzToViewLocal(
+            quartzRect: window.quartzRect, screenAppKitFrame: screenFrame, primaryScreenHeight: primaryScreenHeight
+        ).intersection(viewBounds)
+        guard rect.width >= 250, rect.height >= 200 else { return nil }
+        return WebScope(windowID: window.windowID, rect: rect)
+    }
+
+    convenience init(excludingWindowNumbers: Set<Int> = []) {
+        let rawList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] else {
-            return []
-        }
+        ) as? [[String: Any]] ?? []
+        self.init(
+            windows: Self.snapshotWindows(rawList, excludingWindowNumbers: excludingWindowNumbers),
+            primaryScreenHeight: NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+        )
+    }
 
+    init(windows: [DetectedWindowInfo], primaryScreenHeight: CGFloat) {
+        self.windows = windows
+        self.primaryScreenHeight = primaryScreenHeight
+    }
+
+    static func snapshotWindows(
+        _ rawList: [[String: Any]],
+        excludingWindowNumbers: Set<Int>
+    ) -> [DetectedWindowInfo] {
         var result: [DetectedWindowInfo] = []
         result.reserveCapacity(rawList.count)
+        // Dock / Notification Center can report display-sized, clear backdrop windows above all apps.
+        let appWindowLevels = CGWindowLevelForKey(.normalWindow)...CGWindowLevelForKey(.modalPanelWindow)
 
         for info in rawList {
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   let windowID = info[kCGWindowNumber as String] as? CGWindowID,
                   !excludingWindowNumbers.contains(Int(windowID)),
                   let layer = info[kCGWindowLayer as String] as? Int,
+                  appWindowLevels.contains(CGWindowLevel(layer)),
                   let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: boundsDict)
             else { continue }
@@ -73,12 +128,11 @@ final class WindowDetector {
             let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1.0
             guard alpha > 0.01,
                   rect.width >= 20,
-                  rect.height >= 20,
-                  layer >= 0 && layer <= 25
+                  rect.height >= 20
             else { continue }
 
             let ownerName = (info[kCGWindowOwnerName as String] as? String) ?? ""
-            if ownerName == "Window Server" || (ownerName == "Dock" && layer > 20) {
+            if ownerName == "Window Server" {
                 continue
             }
             let title = (info[kCGWindowName as String] as? String) ?? ""
@@ -94,8 +148,7 @@ final class WindowDetector {
         return result
     }
 
-    /// 返回当前光标下由内到外去重排序的对焦层级链：[子控件, 父容器/内容区, 窗口整体, 全屏]
-    /// 用户可通过鼠标滚轮或 Tab 在各层级间平滑切换，按空格锁定对焦框
+    /// 保留从小到大的候选，供悬停选择与主动切换各取所需。
     func detectHierarchy(
         at localPoint: CGPoint,
         screenFrame: CGRect,
@@ -120,14 +173,16 @@ final class WindowDetector {
                 primaryScreenHeight: primaryScreenHeight
             ).intersection(viewBounds)
 
-            // 1. 若开启控件级吸附且具备辅助功能权限，穿透全屏遮罩向上追溯完整 AX 父子层级链
+            let winName = hitWindow.ownerName.isEmpty ? L10n.t("Window", zh: "窗口") : hitWindow.ownerName
+            let coversDisplay = winLocal.insetBy(dx: -1, dy: -1).contains(viewBounds)
             if enableElementSnap && AXIsProcessTrusted() {
                 let now = CFAbsoluteTimeGetCurrent()
                 let movedEnough = hypot(localPoint.x - lastAXPoint.x, localPoint.y - lastAXPoint.y) >= 3
-                if movedEnough && (now - lastAXQueryTime) >= 0.04 {
+                if lastAXWindowID != hitWindow.windowID || (movedEnough && now - lastAXQueryTime >= 0.04) {
+                    lastAXWindowID = hitWindow.windowID
                     lastAXQueryTime = now
                     lastAXPoint = localPoint
-                    cachedAXChain = queryAXHierarchyChain(
+                    let hierarchy = queryAXHierarchyChain(
                         pid: hitWindow.ownerPID,
                         ownerName: hitWindow.ownerName,
                         quartzPoint: quartzPoint,
@@ -135,46 +190,33 @@ final class WindowDetector {
                         viewBounds: viewBounds,
                         windowLocalRect: winLocal
                     )
+                    cachedAXChain = hierarchy.candidates
+                    if hierarchy.containsWebArea { webWindows.insert(hitWindow.windowID) }
                 }
                 for item in cachedAXChain where item.localRect.contains(localPoint) {
                     appendIfDistinct(item, to: &chain)
                 }
             }
 
-            // 2. 窗口本身（及若无 AX 时的内容区估算）
-            if enableWindowSnap && winLocal.width >= 10 && winLocal.height >= 10 {
-                let winName = hitWindow.ownerName.isEmpty ? L10n.t("Window", zh: "窗口") : hitWindow.ownerName
-                // 对于高窗口且尚未采集到内容区时，提供一个扣除 28pt 系统标题栏的「内容区」候选
-                if hitWindow.layer == 0 && winLocal.height > 120 && !chain.contains(where: { $0.kind == .content }) {
-                    let contentRect = CGRect(
-                        x: winLocal.minX,
-                        y: winLocal.minY + 28,
-                        width: winLocal.width,
-                        height: winLocal.height - 28
-                    ).intersection(viewBounds)
-                    if contentRect.contains(localPoint) {
-                        appendIfDistinct(
-                            SnapCandidate(kind: .content, localRect: contentRect, label: winName),
-                            to: &chain
-                        )
-                    }
-                }
-                appendIfDistinct(
-                    SnapCandidate(kind: .window, localRect: winLocal, label: winName),
-                    to: &chain
+            if enableElementSnap && !coversDisplay &&
+                hitWindow.layer == 0 && winLocal.height > 120 &&
+                !chain.contains(where: { $0.kind == .content }) {
+                let contentRect = CGRect(
+                    x: winLocal.minX,
+                    y: winLocal.minY + 28,
+                    width: winLocal.width,
+                    height: winLocal.height - 28
                 )
+                if contentRect.contains(localPoint) {
+                    appendIfDistinct(SnapCandidate(kind: .content, localRect: contentRect, label: winName), to: &chain)
+                }
+            }
+            if enableWindowSnap && !coversDisplay {
+                appendIfDistinct(SnapCandidate(kind: .window, localRect: winLocal, label: winName), to: &chain)
             }
         }
 
-        // 3. 最外层兜底：整块屏幕
-        appendIfDistinct(
-            SnapCandidate(kind: .screen, localRect: viewBounds, label: L10n.t("Current Display", zh: "当前屏幕")),
-            to: &chain
-        )
-
-        // 按面积由小到大排序（0 = 最精细子控件，末尾 = 窗口/全屏）
-        chain.sort { ($0.localRect.width * $0.localRect.height) < ($1.localRect.width * $1.localRect.height) }
-        return chain
+        return chain.sorted { $0.localRect.width * $0.localRect.height < $1.localRect.width * $1.localRect.height }
     }
 
     private func appendIfDistinct(_ candidate: SnapCandidate, to list: inout [SnapCandidate]) {
@@ -199,8 +241,9 @@ final class WindowDetector {
         screenFrame: CGRect,
         viewBounds: CGRect,
         windowLocalRect: CGRect
-    ) -> [SnapCandidate] {
+    ) -> (candidates: [SnapCandidate], containsWebArea: Bool) {
         let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.08)
         var hitRef: AXUIElement?
         let err = AXUIElementCopyElementAtPosition(
             appElement,
@@ -208,31 +251,30 @@ final class WindowDetector {
             Float(quartzPoint.y),
             &hitRef
         )
-        guard err == .success, var current = hitRef else { return [] }
+        guard err == .success, var current = hitRef else { return ([], false) }
 
         var results: [SnapCandidate] = []
+        var containsWebArea = false
         let contentRoles: Set<String> = ["AXScrollArea", "AXWebArea", "AXSplitGroup", "AXTabGroup", "AXTextArea", "AXTable", "AXOutline"]
 
-        for _ in 0..<7 {
+        for _ in 0..<12 {
+            let role = axStringAttribute(current, kAXRoleAttribute) ?? "AXElement"
+            if role == "AXWebArea" { containsWebArea = true }
             if let rect = axElementFrame(current) {
                 let local = CoordinateConverter.quartzToViewLocal(
                     quartzRect: rect,
                     screenAppKitFrame: screenFrame,
                     primaryScreenHeight: primaryScreenHeight
-                ).intersection(viewBounds)
+                ).intersection(viewBounds).intersection(windowLocalRect)
 
                 if local.width >= 16 && local.height >= 16 {
                     let sameAsWindow = abs(local.width - windowLocalRect.width) < 4
                         && abs(local.height - windowLocalRect.height) < 4
                     if !sameAsWindow {
-                        let role = axStringAttribute(current, kAXRoleAttribute) ?? "AXElement"
                         let shortRole = role.replacingOccurrences(of: "AX", with: "")
                         let kind: SnapCandidate.Kind = contentRoles.contains(role) ? .content : .element
                         let label = ownerName.isEmpty ? shortRole : "\(ownerName) · \(shortRole)"
-                        appendIfDistinct(
-                            SnapCandidate(kind: kind, localRect: local, label: label),
-                            to: &results
-                        )
+                        appendIfDistinct(SnapCandidate(kind: kind, localRect: local, label: label, role: role), to: &results)
                     }
                 }
             }
@@ -243,7 +285,7 @@ final class WindowDetector {
             else { break }
             current = parent as! AXUIElement
         }
-        return results
+        return (results, containsWebArea)
     }
 
     private func axElementFrame(_ element: AXUIElement) -> CGRect? {

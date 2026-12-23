@@ -1,10 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// 智能笔迹拉直与文字行对齐引擎（对标 GoodNotes / Apple Markup）：
-/// 1. 仅对「近似直线」意图生效（弦长/路径长 >= 0.90 且偏离度小），绝不干扰画圆、打勾、手写涂鸦
-/// 2. 支持同一视觉行上的「多词/多框联合匹配」（例如 `1234 567 890` 被 OCR 拆成 3 个框时，标 `1234 567` 会精准覆盖前两框的联合范围，绝不会误缩成仅标 `1234`）
-/// 3. 支持同色荧光笔重叠合并与首尾端直接拖拽微调（防止同色二次标记叠黑）
+/// Matches deliberate text strokes in top-left canvas coordinates.
 public enum StrokeSmartSnapper {
     public struct SnapOutcome: Equatable, Sendable {
         public let item: AnnotationItem
@@ -12,9 +9,12 @@ public enum StrokeSmartSnapper {
         public let didStraighten: Bool
     }
 
-    public struct HighlighterHit: Equatable, Sendable {
-        public let id: UUID
-        public let adjustLeftEnd: Bool
+    public static func snapHighlighter(_ item: AnnotationItem, textLineRects: [CGRect], heightScale: CGFloat = 1) -> [AnnotationItem] {
+        let rows = textRows(from: textLineRects)
+        if let items = multilineMarkers(for: item, rows: rows, heightScale: heightScale) {
+            return items
+        }
+        return [snapIfAppropriate(item, rows: rows, heightScale: heightScale).item]
     }
 
     /// 尝试对刚画完的画笔/荧光笔笔迹做智能拉直与文字行对齐
@@ -22,8 +22,19 @@ public enum StrokeSmartSnapper {
         _ item: AnnotationItem,
         textLineRects: [CGRect]
     ) -> SnapOutcome {
-        guard item.tool == .pen || item.tool == .highlighter,
-              item.points.count >= 3,
+        snapIfAppropriate(item, rows: textRows(from: textLineRects))
+    }
+
+    private static func snapIfAppropriate(_ item: AnnotationItem, rows: [TextRow], heightScale: CGFloat = 1) -> SnapOutcome {
+        if item.tool == .pen {
+            guard let underline = snapUnderline(item, rows: rows) else {
+                return SnapOutcome(item: item, didSnapToTextLine: false, didStraighten: false)
+            }
+            return SnapOutcome(item: underline, didSnapToTextLine: true, didStraighten: true)
+        }
+
+        guard item.tool == .highlighter,
+              item.points.count >= 2,
               let first = item.points.first,
               let last = item.points.last
         else {
@@ -31,7 +42,7 @@ public enum StrokeSmartSnapper {
         }
 
         let chord = hypot(last.x - first.x, last.y - first.y)
-        guard chord >= 26 else {
+        guard chord >= 5 else {
             return SnapOutcome(item: item, didSnapToTextLine: false, didStraighten: false)
         }
 
@@ -69,7 +80,7 @@ public enum StrokeSmartSnapper {
                 avgY: avgY,
                 minX: rawMinX,
                 maxX: rawMaxX,
-                candidates: textLineRects
+                rows: rows
             ) {
                 let finalMinX: CGFloat
                 let finalMaxX: CGFloat
@@ -103,19 +114,10 @@ public enum StrokeSmartSnapper {
                 }
 
                 let targetBand = match.coveredUnion
-                let finalY: CGFloat
-                if item.tool == .highlighter {
-                    finalY = targetBand.midY
-                    let desiredHeight = min(max(targetBand.height * 1.15, 16), 44)
-                    updated.lineWidth = desiredHeight / 4.5
-                } else {
-                    let relativeY = (avgY - targetBand.minY) / max(targetBand.height, 1)
-                    if relativeY >= 0.68 {
-                        finalY = targetBand.maxY + 1.5
-                    } else {
-                        finalY = targetBand.midY
-                    }
-                }
+                let height = fittedHeight(for: targetBand, heightScale: heightScale)
+                updated.highlighterHeight = height
+                updated.isTextHighlight = true
+                let finalY = targetBand.maxY - height / 2
 
                 let pStart = CGPoint(x: min(finalMinX, finalMaxX), y: finalY)
                 let pEnd = CGPoint(x: max(finalMinX, finalMaxX), y: finalY)
@@ -133,7 +135,7 @@ public enum StrokeSmartSnapper {
                 updated.points = [pStart, pEnd]
                 return SnapOutcome(item: updated, didSnapToTextLine: false, didStraighten: true)
             }
-        } else {
+        } else if chord >= 26 {
             let avgX = item.points.map(\.x).reduce(0, +) / CGFloat(item.points.count)
             let pStart = CGPoint(x: avgX, y: min(first.y, last.y))
             let pEnd = CGPoint(x: avgX, y: max(first.y, last.y))
@@ -146,33 +148,132 @@ public enum StrokeSmartSnapper {
         return SnapOutcome(item: item, didSnapToTextLine: false, didStraighten: false)
     }
 
-    /// 查找点击位置命中的「同色水平荧光笔」标注，用于直接拖拽调整其左端或右端（加长/缩短，不二次叠黑）
-    public static func hitTestSameColorHighlighter(
-        at point: CGPoint,
-        color: RGBAColor,
-        items: [AnnotationItem]
-    ) -> HighlighterHit? {
-        for item in items.reversed() {
-            guard item.tool == .highlighter,
-                  item.color == color,
-                  item.points.count == 2,
-                  let p0 = item.points.first,
-                  let p1 = item.points.last,
-                  abs(p0.y - p1.y) <= 3.0
-            else { continue }
+    private static func snapUnderline(_ item: AnnotationItem, rows: [TextRow]) -> AnnotationItem? {
+        guard let first = item.points.first, let last = item.points.last else { return nil }
+        let left = min(first.x, last.x)
+        let right = max(first.x, last.x)
+        let span = right - left
+        guard span >= 8, abs(last.y - first.y) <= max(2, span * 0.14) else { return nil }
 
-            let minX = min(p0.x, p1.x)
-            let maxX = max(p0.x, p1.x)
-            let bandHalfH = max(item.lineWidth * 4.5, 16) * 0.55
-            guard point.y >= p0.y - bandHalfH && point.y <= p0.y + bandHalfH,
-                  point.x >= minX - 14 && point.x <= maxX + 14
-            else { continue }
+        let steps = zip(item.points, item.points.dropFirst())
+        let xTravel = steps.reduce(CGFloat.zero) { $0 + abs($1.1.x - $1.0.x) }
+        let yTravel = steps.reduce(CGFloat.zero) { $0 + abs($1.1.y - $1.0.y) }
+        guard xTravel <= span * 1.08, yTravel <= max(3, span * 0.32) else { return nil }
 
-            let distLeft = abs(point.x - minX)
-            let distRight = abs(point.x - maxX)
-            return HighlighterHit(id: item.id, adjustLeftEnd: distLeft < distRight)
+        let minY = item.points.map(\.y).min() ?? first.y
+        let maxY = item.points.map(\.y).max() ?? last.y
+        let midY = (minY + maxY) / 2
+        let horizontalMatch = rows.map(\.rect).filter { row in
+            min(right, row.maxX) - max(left, row.minX) >= span * 0.68
         }
-        return nil
+        let target = horizontalMatch.filter { row in
+            let startsBelow = minY >= row.maxY - max(1, item.lineWidth / 2)
+            let bottomAllowance = max(8, row.height * (startsBelow ? 1.05 : 0.50), item.lineWidth * 3)
+            let jitter = max(2, row.height * (startsBelow ? 0.70 : 0.30))
+            return span >= row.height * 0.55 &&
+                maxY - minY <= jitter &&
+                maxPerpendicularDeviation(points: item.points, from: first, to: last) <= jitter &&
+                minY >= row.minY + row.height * 0.25 &&
+                maxY <= row.maxY + bottomAllowance
+        }.min { abs($0.maxY - midY) < abs($1.maxY - midY) }
+        guard let row = target else { return nil }
+
+        let gap = max(1, row.height * 0.07)
+        let underlineY = row.maxY + gap + item.lineWidth / 2
+        guard !horizontalMatch.contains(where: {
+            $0.minY > row.minY && $0.minY < underlineY + item.lineWidth / 2 && $0.maxY > row.maxY
+        }) else { return nil }
+
+        var underline = item
+        underline.startPoint = CGPoint(x: first.x, y: underlineY)
+        underline.endPoint = CGPoint(x: last.x, y: underlineY)
+        underline.points = [underline.startPoint, underline.endPoint]
+        return underline
+    }
+
+    private struct TextRow {
+        var boxes: [CGRect]
+        var rect: CGRect
+    }
+
+    private static func textRows(from candidates: [CGRect]) -> [TextRow] {
+        var lines: [TextRow] = []
+        for box in candidates.filter({ !$0.isEmpty }).sorted(by: { $0.midY < $1.midY }) {
+            if let index = lines.lastIndex(where: {
+                abs($0.rect.midY - box.midY) <= max(2, min($0.rect.height, box.height) * 0.45)
+            }) {
+                lines[index].boxes.append(box)
+                lines[index].rect = lines[index].rect.union(box)
+            } else {
+                lines.append(TextRow(boxes: [box], rect: box))
+            }
+        }
+
+        // A large horizontal gap separates columns even if their baselines align.
+        var rows: [TextRow] = []
+        for line in lines {
+            var segment: TextRow?
+            for box in line.boxes.sorted(by: { $0.minX < $1.minX }) {
+                if var existing = segment, box.minX - existing.rect.maxX <= max(60, line.rect.height * 3) {
+                    existing.boxes.append(box)
+                    existing.rect = existing.rect.union(box)
+                    segment = existing
+                } else {
+                    if let segment { rows.append(segment) }
+                    segment = TextRow(boxes: [box], rect: box)
+                }
+            }
+            if let segment { rows.append(segment) }
+        }
+        return rows
+    }
+
+    private static func fittedHeight(for band: CGRect, heightScale: CGFloat) -> CGFloat {
+        // Default coverage starts one quarter down the text. Width presets grow upward from the same bottom edge.
+        min(band.height * 0.75 * heightScale, band.height)
+    }
+
+    private static func multilineMarkers(for item: AnnotationItem, rows: [TextRow], heightScale: CGFloat) -> [AnnotationItem]? {
+        guard item.tool == .highlighter, item.points.count >= 3,
+              let first = item.points.first, let last = item.points.last else { return nil }
+        let top = first.y <= last.y ? first : last
+        let bottom = first.y <= last.y ? last : first
+        let verticalTravel = zip(item.points, item.points.dropFirst()).reduce(CGFloat.zero) {
+            $0 + abs($1.0.y - $1.1.y)
+        }
+        guard bottom.y - top.y >= 10, bottom.y - top.y >= verticalTravel * 0.75 else { return nil }
+
+        func closestRow(to point: CGPoint) -> CGRect? {
+            rows.map(\.rect).filter {
+                $0.insetBy(dx: -12, dy: -max(4, $0.height * 0.3)).contains(point)
+            }.min { abs($0.midY - point.y) < abs($1.midY - point.y) }
+        }
+        guard let start = closestRow(to: top), let end = closestRow(to: bottom),
+              end.midY - start.midY > max(4, min(start.height, end.height) * 0.45) else { return nil }
+        let commonLeft = max(start.minX, end.minX)
+        let commonRight = min(start.maxX, end.maxX)
+        guard commonRight - commonLeft >= min(start.width, end.width) * 0.25 else { return nil }
+        let middle = rows.map(\.rect).filter {
+            $0.midY > start.midY && $0.midY < end.midY &&
+                min($0.maxX, commonRight) - max($0.minX, commonLeft) >= min($0.width, commonRight - commonLeft) * 0.5
+        }.sorted { $0.midY < $1.midY }
+        let bands = [start] + middle + [end]
+        guard zip(bands, bands.dropFirst()).allSatisfy({ pair in
+            pair.1.midY - pair.0.midY <= max(32, max(pair.0.height, pair.1.height) * 2.5)
+        }) else {
+            return nil
+        }
+
+        return bands.enumerated().compactMap { index, row in
+            let left = index == 0 ? min(max(top.x, row.minX), row.maxX) : row.minX
+            let right = index == bands.count - 1 ? max(min(bottom.x, row.maxX), row.minX) : row.maxX
+            guard right - left >= 2 else { return nil }
+            let height = fittedHeight(for: row, heightScale: heightScale)
+            var mark = AnnotationItem(tool: .highlighter, color: item.color, lineWidth: item.lineWidth)
+            mark.isTextHighlight = true
+            mark.setHorizontalMarker(CGRect(x: left, y: row.maxY - height, width: right - left, height: height))
+            return mark
+        }
     }
 
     private struct RowMatch {
@@ -186,34 +287,31 @@ public enum StrokeSmartSnapper {
         avgY: CGFloat,
         minX: CGFloat,
         maxX: CGFloat,
-        candidates: [CGRect]
+        rows: [TextRow]
     ) -> RowMatch? {
-        // 1. 找出与当前画笔处于同一水平行带的所有 OCR 框
-        let rowBoxes = candidates
-            .filter { rect in
-                let verticalTol = max(rect.height * 0.48, 8)
-                return avgY >= rect.minY - verticalTol && avgY <= rect.maxY + verticalTol
-            }
-            .sorted { $0.minX < $1.minX }
-
-        guard !rowBoxes.isEmpty else { return nil }
+        guard let row = rows.filter({
+            let rect = $0.rect
+            let tolerance = max(rect.height * 0.48, 8)
+            return avgY >= rect.minY - tolerance && avgY <= rect.maxY + tolerance &&
+                min(maxX, rect.maxX) > max(minX, rect.minX)
+        }).min(by: { abs($0.rect.midY - avgY) < abs($1.rect.midY - avgY) }) else { return nil }
+        let rowBoxes = row.boxes
 
         // 2. 找出该行中被用户画笔实际覆盖的每一个词/段框（避免只取最大单框导致 `1234 567` 漏掉 `567`）
         let coveredBoxes = rowBoxes.filter { rect in
             let overlap = min(maxX, rect.maxX) - max(minX, rect.minX)
             guard overlap > 0 else { return false }
             let boxCoverage = overlap / max(rect.width, 1)
-            return overlap >= 10 || boxCoverage >= 0.30
+            return overlap >= 5 || boxCoverage >= 0.30
         }
 
         guard !coveredBoxes.isEmpty else { return nil }
 
-        let fullUnion = rowBoxes.dropFirst().reduce(rowBoxes[0]) { $0.union($1) }
         let coveredUnion = coveredBoxes.dropFirst().reduce(coveredBoxes[0]) { $0.union($1) }
         return RowMatch(
             rowBoxes: rowBoxes,
             coveredBoxes: coveredBoxes,
-            fullRowUnion: fullUnion,
+            fullRowUnion: row.rect,
             coveredUnion: coveredUnion
         )
     }

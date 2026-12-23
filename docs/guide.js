@@ -1,0 +1,1065 @@
+const $ = (id) => document.getElementById(id),
+  html = (id, s) => ($(id).innerHTML = s),
+  say = (s) => ($("message").textContent = s);
+const groups = {
+  截屏与标注: "capture region size rules scroll record",
+  桌面与编辑: "menu more quick pin edit recent history collage beauty",
+  识别与对话: "ocr table translate ai",
+  引导与偏好设置:
+    "intro general keys prefs pinprefs access providers translation chat",
+};
+let id = "capture",
+  index = 0,
+  trail = [],
+  state = {},
+  timer,
+  marks = [],
+  redo = [],
+  step = 0,
+  frames = 1,
+  seconds = 0,
+  slots = [],
+  picked = 0,
+  count = 2,
+  original = "",
+  draft = "",
+  tool = 0;
+const isAnnotationPage = () => id === "capture" || id === "edit";
+const drawActionIndex = () => isAnnotationPage() ? Math.max(0, tool - 1) : tool;
+function readLastShape() {
+  try {
+    return localStorage.getItem("peekatshot.guide.shape") === "ellipse" ? 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+let lastShape = readLastShape();
+const raw =
+  "Lake District\n\nWeekend itinerary\n09:30   Lakeside walk\n14:00   Forest trail\nhello@example.com";
+const panel = () => pages[id],
+  val = (i, d = "") => state[id + i] ?? d;
+const esc = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+function list() {
+  let q = $("search").value.trim().toLowerCase();
+  html(
+    "list",
+    Object.entries(groups)
+      .map(([group, keys]) => {
+        let rows = keys
+          .split(" ")
+          .map((k) => {
+            let p = pages[k],
+              matches = p.actions
+                .map(([a], i) =>
+                  !q || a.toLowerCase().includes(q) ||
+                    (a === "马赛克 6" && ["更多贴纸", ...mosaicStyles.map(({ name }) => name)].some((name) => name.includes(q)))
+                    ? `<button onclick="go('${k}',${i})" class="${id === k && i === index ? "active" : ""}">${a}</button>`
+                    : "",
+                )
+                .join("");
+            if (q && !p.name.toLowerCase().includes(q) && !matches) return "";
+            return (
+              `<button class="${k === id ? "active" : ""}" onclick="go('${k}')"><span>${p.actions.length}</span>${p.name}</button>` +
+              (q
+                ? matches
+                : k === id
+                  ? `<details><summary>控件清单</summary>${matches}</details>`
+                  : "")
+            );
+          })
+          .join("");
+        return rows ? "<small>" + group + "</small>" + rows : "";
+      })
+      .join("") || "<p>没有匹配项</p>",
+  );
+}
+function changesHTML(rows) {
+  return rows
+    .map(
+      ([v, a, b, c]) =>
+        `<b>${v}</b><p>${a ? "<del>" + a + "</del><br>" : ""}${b}</p><code>${c}</code>`,
+    )
+    .join("");
+}
+function explain(k, i) {
+  let p = pages[k],
+    [a, b, c, d] = p.actions[i],
+    rows = changes[(k === "edit" ? "capture" : k) + "/" + a] || [];
+  let purpose = ["capture", "edit"].includes(k)
+    ? intents[pages.capture.actions.indexOf(p.actions[i])]
+    : null;
+  const isMosaic = a === "马赛克 6";
+  const source = isMosaic
+    ? "Sources/SnapPin/Capture/CaptureToolbarView.swift · Sources/SnapPinCore/MosaicSticker.swift"
+    : `Sources/SnapPin/${p.file}.swift`;
+  html(
+    "info",
+    `<small>${p.name}　/　当前工作区</small><h1>${a}</h1><b>当前需求</b><p>${purpose || p.goal}</p><h3>如何操作</h3><p>${b}</p><h3>实现与边界</h3><p>${c}</p><h3>原型反馈</h3><p>${isMosaic ? "在示例图中拖框预览选中的贴纸，可撤销。在 Mac 应用中可以点选已有遮挡再修改。" : d[0] === ">" ? "进入「" + pages[d.slice(1)].name + "」。" : d === "shape" ? "在选项里切换方框或椭圆，拖动画出形状。浏览器保存示例中的选择。" : d === "draw" ? "在图中操作，试用后可撤销。文字吸附和图层处理为简化演示。" : d[0] === "=" ? d.slice(1) : "通过示例状态预览操作。实际效果以 Mac 应用为准。"}</p><small>源码位置</small><br><code>${source}</code><details><summary>版本变更　${rows.length}</summary>${changesHTML(rows) || "<p>以当前工作区为记录起点，暂无已核对的更早差异。</p>"}</details>${k !== id ? '<button onclick="explain(id,index)">查看当前页面说明 →</button>' : ""}`,
+  );
+  $("info").scrollTop = 0;
+}
+function go(k, i = 0, back = false) {
+  if (k === "edit" && id !== "edit") {
+    original = marks.slice();
+    state.from = id === "pin" ? "pin" : "history";
+  }
+  if (!back && k !== id) trail.push([id, index]);
+  document.onkeydown = null;
+  clearInterval(timer);
+  id = k;
+  index = i;
+  tool = isAnnotationPage() ? (panel().actions[i][3] === "draw" ? i + 1 : lastShape) : 0;
+  $("search").value = "";
+  list();
+  $("crumb").textContent = panel().name;
+  $("heading").textContent = "PeekatShot　·　" + panel().name;
+  $("photo").hidden = !panel().photo;
+  if (id === "record") {
+    seconds = 0;
+    startTimer();
+  }
+  scene();
+  controls();
+  explain(id, index);
+  say(panel().actions[i][1]);
+  document.querySelector("article").scrollTop = 0;
+}
+$("search").oninput = list;
+$("back").onclick = () => {
+  let [k, i] = trail.pop() || ["menu", 0];
+  go(k, i, true);
+};
+$("reset").onclick = () => {
+  color = "#e55335";
+  width = 6;
+  mosaicMode = 0;
+  mosaicWidth = 12;
+  moreMosaicOpen = false;
+  serial = 1;
+  fill = false;
+  label = "重点";
+  state = {};
+  marks = [];
+  redo = [];
+  frames = 1;
+  step = 0;
+  slots = [];
+  count = 2;
+  draft = "";
+  original = "";
+  go(id);
+};
+$("mode").onclick = () => {
+  $("mode").textContent = document.body.classList.toggle("wide")
+    ? "显示功能说明"
+    : "专注体验";
+};
+$("photo").onclick = () => {
+  html(
+    "content",
+    '<p>仓库真机截图 · 供对照，可能早于开发版</p><img alt="应用界面" src="images/' +
+      panel().photo +
+      '.webp">',
+  );
+  $("modal").showModal();
+};
+$("timeline").onclick = () => {
+  html(
+    "content",
+    '<h2>已核对的功能变化</h2><div id="log">' +
+      Object.entries(changes)
+        .map(([key, r]) => {
+          let [k, a] = key.split("/");
+          return `<button onclick="$('modal').close();go('${k}',${pages[k].actions.findIndex((x) => x[0] === a)})">${pages[k].name} / ${a}<br>${changesHTML(r)}</button>`;
+        })
+        .join("") +
+      "</div>",
+  );
+  $("modal").showModal();
+};
+function toolbarLabel(label) {
+  const badges = {
+    "向 AI 提问 A": ["向 ", "AI", " 提问 A", "#b46bf2"],
+    "OCR 识字 O": ["", "OCR", " 识字 O", "#168599"],
+  };
+  const badge = badges[label];
+  if (!badge) return label;
+  const [prefix, text, suffix, color] = badge;
+  return prefix + '<b style="font-size:15px;color:' + color + '">' + text + "</b>" + suffix;
+}
+function controls() {
+  const ls = $("list").querySelectorAll("details button");
+  ls.forEach((b, i) => b.classList.toggle("active", i === index));
+  html(
+    "buttons",
+    panel()
+      .actions.map(
+        ([a, , , d], i) =>
+          `<button class="${i === index ? "active" : ""}" onclick="act(${i})">${a === "画笔 4" ? '<img src="../Sources/SnapPin/ToolbarIcons/wood-pencil.png" alt="" width="22" height="22" style="vertical-align:middle;margin-right:4px" onerror="this.hidden=true">' : ""}${toolbarLabel(a)}${val(i) && d !== "draw" ? " · " + esc(val(i)) : ""}</button>`,
+      )
+      .join(""),
+  );
+  html("options", "");
+  if (["capture", "edit"].includes(id)) options();
+}
+const sample = document.createElement("canvas");
+sample.width = 900;
+sample.height = 450;
+function base() {
+  let c = sample.getContext("2d");
+  c.fillStyle = "#fffdf5";
+  c.fillRect(0, 0, 900, 450);
+  c.fillStyle = "#bfded7";
+  c.fillRect(0, 0, 410, 450);
+  c.fillStyle = "#fff4cd";
+  c.beginPath();
+  c.arc(280, 108, 61, 0, 7);
+  c.fill();
+  function poly(color, points) {
+    c.fillStyle = color;
+    c.beginPath();
+    points.forEach(([x, y]) => c.lineTo(x, y));
+    c.fill();
+  }
+  poly("#82b9ae", [
+    [0, 130],
+    [90, 184],
+    [198, 120],
+    [330, 219],
+    [410, 160],
+    [410, 450],
+    [0, 450],
+  ]);
+  poly("#397c79", [
+    [0, 172],
+    [96, 212],
+    [225, 263],
+    [410, 190],
+    [410, 450],
+    [0, 450],
+  ]);
+  poly("#8dcac1", [
+    [0, 262],
+    [410, 262],
+    [410, 450],
+    [0, 450],
+  ]);
+  for (let i = 0; i < 44; i++) {
+    c.fillStyle = "#e0f4dd88";
+    c.fillRect(10 + ((i * 71) % 370), 270 + ((i * 13) % 172), 12 + (i % 23), 2);
+  }
+  for (let i = 0; i < 24; i++) {
+    let x = i * 17,
+      h = 135 + 55 * Math.sin(i * 0.33) + 55 * Math.cos(i * 0.22);
+    poly("#154f4b", [
+      [x - 35, 450],
+      [x, 450 - h],
+      [x + 35, 450],
+    ]);
+  }
+  for (let [size, y, t] of [
+    ["bold 17px monospace", 75, "FIELD NOTES    /    03"],
+    ["bold 51px Georgia", 152, "Lake District"],
+    ["24px Georgia", 200, "Weekend itinerary"],
+    ["22px sans-serif", 268, "09:30     Lakeside walk"],
+    ["22px sans-serif", 312, "14:00     Forest trail"],
+    ["20px monospace", 394, "hello@example.com"],
+  ]) {
+    c.font = size;
+    c.fillStyle = "#164f48";
+    c.fillText(t, 466, y);
+  }
+}
+base();
+let color = "#e55335",
+  width = 6,
+  mosaicMode = 0,
+  mosaicWidth = 12,
+  moreMosaicOpen = false,
+  fill = false,
+  label = "重点",
+  serial = 1;
+const mosaicWidths = [8, 12, 18, 26, 38];
+const mosaicImagePath = (key) => `../Sources/SnapPinCore/MosaicStickers/${key}.png`;
+const mosaicImages = new Map(mosaicStyles.filter(({ background }) => background).map(({ key }) => {
+  const img = new Image();
+  img.onload = () => paint();
+  img.src = mosaicImagePath(key);
+  return [key, img];
+}));
+function selectMosaicStyle(index) {
+  mosaicMode = index;
+  moreMosaicOpen = false;
+  options();
+  explain(id, drawActionIndex());
+  say(`已选${mosaicStyles[index].name}，请拖框覆盖示例邮箱`);
+}
+function toggleMosaicPicker() {
+  moreMosaicOpen = !moreMosaicOpen;
+  options();
+  $("moreMosaic").focus();
+}
+function mosaicStyleButton(i) {
+  const { key, name, background } = mosaicStyles[i];
+  const active = mosaicMode === i;
+  const icon = background
+    ? `<img class="mosaic-swatch" alt="" style="background:${background}" src="${mosaicImagePath(key)}">`
+    : name;
+  return `<button class="${active ? "active" : ""}" aria-label="${name}" title="${name}" aria-pressed="${active}" onclick="selectMosaicStyle(${i})">${icon}</button>`;
+}
+function selectShape(shape) {
+  lastShape = tool = shape;
+  try {
+    localStorage.setItem("peekatshot.guide.shape", shape === 1 ? "ellipse" : "rectangle");
+  } catch {
+    // The example still remembers the choice for this page session.
+  }
+  index = 0;
+  controls();
+  explain(id, index);
+  say("已选" + (shape === 1 ? "椭圆" : "方框") + " · 拖动绘制");
+}
+function options() {
+  if (tool === 5) {
+    const moreActive = mosaicMode >= mosaicQuickStyleCount;
+    const selected = mosaicStyles[mosaicMode];
+    html("options", `<div class="row mosaic-controls">${mosaicStyles.slice(0, mosaicQuickStyleCount).map((_, i) => mosaicStyleButton(i)).join("")}
+      <button id="moreMosaic" class="${moreActive ? "active" : ""}" aria-expanded="${moreMosaicOpen}" onclick="toggleMosaicPicker()">${moreActive ? `<img class="mosaic-swatch" alt="${selected.name}" src="${mosaicImagePath(selected.key)}"> ` : ""}更多贴纸</button>
+      <div class="row" role="group" aria-label="马赛克尺寸">${mosaicWidths.map((size, i) =>
+        `<button class="mosaic-size ${size === mosaicWidth ? "active" : ""}" aria-label="马赛克尺寸 ${i + 1} 档" aria-pressed="${size === mosaicWidth}" onclick="mosaicWidth=${size};options()"><span style="--dot:${7 + i * 3}px"></span></button>`).join("")}</div></div>
+      ${moreMosaicOpen ? `<div class="mosaic-picker" role="group" aria-label="更多贴纸">${mosaicStyles.slice(mosaicQuickStyleCount).map((_, i) => mosaicStyleButton(i + mosaicQuickStyleCount)).join("")}</div>` : ""}`);
+    return;
+  }
+  moreMosaicOpen = false;
+  const shapeOptions = tool < 2
+    ? ["方框", "椭圆"].map((name, i) =>
+        `<button class="${tool === i ? "active" : ""}" aria-pressed="${tool === i}" onclick="selectShape(${i})">${name}</button>`,
+      ).join("")
+    : "";
+  html(
+    "options",
+    shapeOptions + `颜色 <input type=color aria-label="标注颜色" value="${color}" oninput="color=this.value">` +
+      ` 大小 <input aria-label="大小" type=range min=2 max=22 value="${width}" oninput="width=+this.value">` +
+      (tool < 2
+        ? `<button onclick="fill=!fill;options()">${fill ? "实心" : "描边"}</button>`
+        : "") +
+      (tool === 6
+        ? `<input aria-label="标注文字" value="${esc(label)}" oninput="label=this.value">`
+        : "") +
+      (tool === 7
+        ? `下一序号<input type=number min=1 style="width:60px" value="${serial}" oninput="serial=+this.value">`
+        : ""),
+  );
+}
+const layer = document.createElement("canvas");
+layer.width = 900;
+layer.height = 450;
+function paint(extra) {
+  const canvas = $("art");
+  if (!canvas) return;
+  let ctx = canvas.getContext("2d"),
+    c = layer.getContext("2d");
+  ctx.drawImage(sample, 0, 0);
+  c.clearRect(0, 0, 900, 450);
+  for (let m of extra ? [...marks, extra] : marks) {
+    let { t, x, y, u, v, path, w, col, s, txt, num, solid } = m,
+      dx = u - x,
+      dy = v - y,
+      a = Math.min(x, u),
+      b = Math.min(y, v),
+      l = Math.abs(dx),
+      h = Math.abs(dy);
+    c.save();
+    c.fillStyle = c.strokeStyle = col;
+    c.lineWidth = w;
+    c.lineCap = "round";
+    c.beginPath();
+    if (t === 0 || t === 1) {
+      if (t) c.ellipse(x + dx / 2, y + dy / 2, l / 2, h / 2, 0, 0, 7);
+      else c.rect(a, b, l, h);
+      solid ? c.fill() : c.stroke();
+    }
+    if (t === 2 || t === 9) {
+      c.moveTo(x, y);
+      c.lineTo(u, v);
+      let angle = Math.atan2(dy, dx);
+      if (t === 2)
+        for (let z of [-0.5, 0.5]) {
+          c.moveTo(u, v);
+          c.lineTo(u - 24 * Math.cos(angle + z), v - 24 * Math.sin(angle + z));
+        }
+      else {
+        c.font = "22px monospace";
+        c.fillText(Math.round(Math.hypot(dx, dy)) + " px", a, b - 8);
+      }
+      c.stroke();
+    }
+    if ([3, 4, 10].includes(t)) {
+      if (t === 10) c.globalCompositeOperation = "destination-out";
+      if (t === 4) c.globalAlpha = 0.36;
+      c.lineWidth = w * (t === 3 ? 1 : 5);
+      c.moveTo(x, y);
+      path.forEach((p) => c.lineTo(...p));
+      c.stroke();
+    }
+    if (t === 5 && h && l) {
+      c.rect(a, b, l, h);
+      c.clip();
+      if (s === 0) {
+        const cell = Math.max(1, w / 2);
+        for (let j = 0; j < h / cell; j++)
+          for (let i = 0; i < l / cell; i++) {
+            const gray = 175 + ((i * 23 + j * 17 + i * j * 13) % 55);
+            c.fillStyle = "rgb(" + [gray, gray, gray].join(",") + ")";
+            c.fillRect(a+i*cell, b+j*cell, cell+1, cell+1);
+          }
+      } else if (s === 1) {
+        const range = w / 38;
+        const gradient = c.createLinearGradient(a + l * (1 - range) / 2, b + h * (1 - range) / 2,
+          a + l * (1 + range) / 2, b + h * (1 + range) / 2);
+        gradient.addColorStop(0,"#d6dbe6");
+        gradient.addColorStop(1,"#c4ccd9");
+        c.fillStyle = gradient;
+        c.fillRect(a,b,l,h);
+      } else {
+        const { key, background } = mosaicStyles[s];
+        c.fillStyle = background;
+        c.fillRect(a, b, l, h);
+        const image = mosaicImages.get(key);
+        if (image.complete && image.naturalWidth) {
+          const size = w * 2;
+          const columns = Math.max(1, Math.floor(l / size));
+          const rows = Math.max(1, Math.floor(h / size));
+          const cellWidth = l / columns;
+          const cellHeight = h / rows;
+          const side = Math.min(size, cellWidth, cellHeight) * 0.85;
+          for (let row = 0; row < rows; row++) {
+            for (let column = 0; column < columns; column++) {
+              c.drawImage(image, a + (column + 0.5) * cellWidth - side / 2,
+                b + (row + 0.5) * cellHeight - side / 2, side, side);
+            }
+          }
+        }
+      }
+    }
+    if (t === 6) {
+      c.font = "bold " + (18 + w * 2) + "px sans-serif";
+      c.fillText(txt, x, y);
+    }
+    if (t === 7) {
+      c.arc(x, y, 15 + w, 0, 7);
+      c.fill();
+      c.fillStyle = "white";
+      c.textAlign = "center";
+      c.font = "bold 20px sans-serif";
+      c.fillText(num, x, y + 7);
+    }
+    if (t === 8) {
+      c.fillStyle = "#00192199";
+      c.rect(0, 0, 900, 450);
+      c.rect(a, b, l, h);
+      c.fill("evenodd");
+    }
+    c.restore();
+  }
+  ctx.drawImage(layer, 0, 0);
+  if (
+    state.rect &&
+    ["capture", "region"].includes(id) &&
+    !(extra && id === "region")
+  ) {
+    let [x, y, u, v] = state.rect;
+    ctx.strokeStyle = "#1284ff";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, u - x, v - y);
+  }
+}
+function drawing() {
+  let el = $("art"),
+    m;
+  function point(e) {
+    let r = el.getBoundingClientRect();
+    return [
+      ((e.clientX - r.left) * 900) / r.width,
+      ((e.clientY - r.top) * 450) / r.height,
+    ];
+  }
+  el.onpointerdown = (e) => {
+    el.setPointerCapture(e.pointerId);
+    let [x, y] = point(e);
+    m = {
+      x,
+      y,
+      u: x,
+      v: y,
+      path: [[x, y]],
+      t: tool,
+      w: tool === 5 ? mosaicWidth : width,
+      col: id === "region" ? "#1284ff" : color,
+      s: mosaicMode,
+      txt: label,
+      num: serial,
+      solid: id !== "region" && fill,
+    };
+    explain(id, drawActionIndex());
+  };
+  el.onpointermove = (e) => {
+    if (!m) return;
+    [m.u, m.v] = point(e);
+    m.path.push([m.u, m.v]);
+    paint(m);
+  };
+  el.onpointerup = () => {
+    if (!m) return;
+    if (id === "region") {
+      state.rect = [m.x, m.y, m.u, m.v];
+    } else {
+      marks.push(m);
+      redo = [];
+      if (tool === 7) {
+        serial++;
+        options();
+      }
+    }
+    say(
+      id === "region"
+        ? "已框选 · 点击进入标注"
+        : "已应用" + panel().actions[drawActionIndex()][0] + " · 可撤销",
+    );
+    m = null;
+  };
+  el.onpointercancel = () => {
+    m = null;
+    paint();
+  };
+}
+const recentExamples = [
+  ["行程标注", "annotate"], ["窗口选区", "region"], ["路线识字", "ocr"],
+  ["桌面参考图", "pin"], ["合成预览", "collage"], ["整理后的截图", "beauty"],
+  ["图文翻译", "translate"],
+];
+let recentQuery = "", recentIndex = 0, recentExpanded = false, recentZoom = 1;
+function showRecent() {
+  const matches = recentExamples.map(([name, asset], i) => ({name, asset, i}))
+    .filter(({name}) => name.includes(recentQuery.trim()));
+  const current = matches.find(({i}) => i === recentIndex) ?? matches[0];
+  if (!current) {
+    html("recent-content", "<p>暂无匹配的截图</p>");
+    return;
+  }
+  const cards = matches.map(({name, asset, i}) =>
+    `<button aria-pressed="${current.i === i}" class="${current.i === i ? "active" : ""}" onclick="selectRecent(${i})"
+      style="display:grid;gap:5px;text-align:left;padding:5px;min-width:0"><img alt="" src="images/${asset}.webp"
+      style="width:100%;height:66px;object-fit:contain">${name}</button>`).join("");
+  html("recent-content", `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:start">
+    ${recentExpanded ? "" : `<div aria-label="截图网格" style="flex:1 1 220px;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(86px,1fr))">${cards}</div>`}
+    <section style="flex:1 1 230px;min-width:0;border-radius:8px;padding:8px;background:#16222a12">
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px">
+        <button onclick="act(1)">${recentExpanded ? "返回网格" : "展开预览"}</button>
+        <button aria-label="放大预览" onclick="act(2)">＋</button>
+        <button onclick="recentZoom=1;showRecent()">适应窗口</button>
+      </div>
+      <div style="max-height:380px;overflow:auto"><img alt="${current.name}预览" src="images/${current.asset}.webp"
+        style="width:${recentZoom * 100}%;max-width:none;display:block;border-radius:4px"></div>
+    </section></div>`);
+}
+function selectRecent(i) {
+  recentIndex = i;
+  recentZoom = 1;
+  index = 0;
+  showRecent();
+  explain("recent", 0);
+  say("正在预览：" + recentExamples[i][0]);
+}
+
+function scene() {
+  let art =
+      '<canvas width="900" height="450" id="art" aria-label="湖区行程示例图"></canvas>',
+    s = "";
+  if (["capture", "region", "edit", "pin", "quick", "beauty"].includes(id))
+    s = art;
+  if (id === "ocr")
+    s =
+      (val(0) === "隐藏" ? "" : art) +
+      '<textarea id="text" aria-label="识别文字" oninput="draft=this.value">' +
+      esc(draft || raw) +
+      '</textarea><div id="findbox"></div>';
+  if (id === "translate")
+    s =
+      (val(1) === "收起"
+        ? ""
+        : '<textarea id="text" aria-label="原文">' +
+          esc(draft || raw) +
+          "</textarea>") +
+      '<p id="translation">湖区 · 周末行程\n\n09:30 湖边散步　14:00 森林小径</p>';
+  if (id === "table") s = '<pre id="table"></pre>';
+  if (id === "ai")
+    s =
+      '<div id="sessions">' +
+      (val(0) === "展开" ? "示例会话 · 周末行程" : "") +
+      '</div><p id="reply">演示对话 · 未连接模型</p><input id="question" placeholder="问问这张行程单…" onkeydown="if(event.key===\'Enter\')act(7)">';
+  if (id === "size")
+    s =
+      '宽 <input id="w" type=number min=1 value=900 style="width:95px"> 高 <input id="h" type=number min=1 value=450 style="width:95px"> px';
+  if (id === "scroll") s = '<div id="frames"></div>';
+  if (id === "record") s = '<h1 id="clock">● 00:00</h1>';
+  if (id === "intro")
+    s =
+      "<h2>" +
+      ["欢迎使用 PeekatShot", "系统权限", "快捷键", "翻译与 AI"][step] +
+      "</h2>第 " +
+      (step + 1) +
+      " 步 / 共 4 步";
+  if (id === "recent")
+    s = '<input type="search" id="recent-query" aria-label="搜索 OCR" placeholder="搜索示例截图" style="margin-bottom:10px"><div id="recent-content"></div>';
+  if (id === "history")
+    s =
+      '<input type=search placeholder="搜索示例历史" oninput="filterHistory(this.value)"><div id="results"></div>';
+  if (id === "rules")
+    s = '<input placeholder="自定义词，以逗号分隔" aria-label="自定义词">';
+  if (id === "collage") s = '<div id="tiles"></div>';
+  if (id === "translation") s = '<p id="queue"></p>';
+  if (id === "keys") s = "<p>点击动作后按组合键 · Backspace 清除</p>";
+  if (id === "beauty")
+    s =
+      '<div id="frame" style="position:relative">' +
+      s +
+      '<b id="water" style="position:absolute;pointer-events:none"></b></div><input id="signature" placeholder="水印文字" oninput="decorate()">';
+  html("scene", s);
+  paint();
+  if (["capture", "edit", "region"].includes(id)) drawing();
+  else if ($("art")) $("art").style.cursor = "default";
+  if (id === "history") filterHistory("");
+  if (id === "recent") {
+    $("recent-query").value = recentQuery;
+    $("recent-query").oninput = (event) => {
+      recentQuery = event.target.value;
+      recentZoom = 1;
+      showRecent();
+    };
+    showRecent();
+  }
+  if (id === "table") table("表格预览");
+  if (id === "size")
+    for (let key of ["w", "h"]) $(key).oninput = () => ratio(key);
+  if (id === "rules" && !state.rules2) rules(false);
+  if (id === "pin") dragPin();
+  if (id === "rules")
+    $("scene").querySelector("input").onfocus = () => explain(id, 12);
+  $("scene").onfocusin = id === "size" ? () => explain(id, 0) : null;
+  if (id === "ai") $("question").onfocus = () => explain(id, 7);
+  if (id === "beauty") $("signature").onfocus = () => explain(id, 6);
+  decorate();
+}
+function ratio(key) {
+  let [a, b] = val(0).split(":").map(Number);
+  if (b) {
+    let target = key === "w" ? "h" : "w";
+    $(target).value = Math.max(
+      1,
+      Math.round($(key).value * (key === "w" ? b / a : a / b)),
+    );
+  }
+}
+function filterHistory(q) {
+  html(
+    "results",
+    ["Lake District · 900×450", "Forest trail · 720×360"]
+      .map((a, i) =>
+        a.toLowerCase().includes(q.toLowerCase()) && !state["removed" + i]
+          ? `<button class="${state["sel" + i] ? "active" : ""}" onclick="state.sel${i}=!state.sel${i};picked=${i};filterHistory('')">${a}</button>`
+          : "",
+      )
+      .join("") || "没有匹配的历史记录",
+  );
+}
+function rules(all) {
+  for (let i = 2; i <= 12; i++)
+    state["rules" + i] = all || i !== 8 ? "启用" : "停用";
+}
+function table(v) {
+  $("table").textContent =
+    v === "Markdown"
+      ? "| 时间 | 行程 |\n|---|---|\n|09:30|Lakeside walk|\n|14:00|Forest trail|"
+      : ["时间@行程", "09:30@Lakeside walk", "14:00@Forest trail"]
+          .join("\n")
+          .replaceAll("@", v === "CSV" ? "," : "\t");
+}
+function dragPin() {
+  let el = $("art"),
+    p;
+  el.style.cursor = "move";
+  el.onpointerdown = (e) => {
+    el.setPointerCapture(e.pointerId);
+    p = [e.clientX, e.clientY];
+  };
+  el.onpointermove = (e) => {
+    if (p)
+      el.style.translate = e.clientX - p[0] + "px " + (e.clientY - p[1]) + "px";
+  };
+  el.onpointerup = () => (p = null);
+}
+function decorate() {
+  if (id === "pin") {
+    let e = $("art");
+    e.style.transform =
+      "scale(" +
+      (val(14) === "折叠" ? 0.25 : parseInt(val(9, "100")) / 100) +
+      ") rotate(" +
+      val(11, 0) +
+      "deg) scaleX(" +
+      (val(12) === "开启" ? -1 : 1) +
+      ") scaleY(" +
+      (val(13) === "开启" ? -1 : 1) +
+      ")";
+    e.style.opacity = val(10, "100%");
+    e.style.boxShadow = val(15) === "开启" ? "0 4px 12px #0005" : "";
+    e.style.outline = val(16) === "开启" ? "3px solid #259dfa" : "";
+  }
+  if (id === "beauty") {
+    let f = $("frame"),
+      a = $("art"),
+      w = $("water"),
+      pos = val(7, "右下");
+    f.style.background =
+      {
+        森系雾绿: "#87b8a7",
+        暮色暖桃: "#f6b498",
+        暗夜曜石: "#26343a",
+        极简云白: "white",
+        静谧海盐: "#8ebbd9",
+        微光蓝灰: "#c4d4db",
+        焦糖琥珀: "#ecac55",
+      }[val(0)] || "transparent";
+    f.style.padding = val(3, 15) + "px";
+    f.style.aspectRatio = val(2).replace(":", "/");
+    a.style.borderRadius = val(4, 4) + "px";
+    a.style.boxShadow = val(5) === "开启" ? "0 8px 20px #0004" : "";
+    a.style.border =
+      val(1) === "玻璃描边"
+        ? "6px solid #fff8"
+        : val(1) === "macOS 窗口"
+          ? "solid #ddd"
+          : "";
+    a.style.borderTopWidth = val(1) === "macOS 窗口" ? "22px" : "";
+    w.style.inset =
+      pos === "平铺"
+        ? "10%"
+        : pos === "居中"
+          ? "45% 0 auto"
+          : (pos.includes("上") ? "10% " : "auto ") +
+            (pos.includes("右") ? "8% " : "auto ") +
+            (pos.includes("下") ? "10% " : "auto ") +
+            (pos.includes("左") ? "8%" : "auto");
+    w.style.opacity = val(8, "80%");
+    w.textContent = ["", "无水印"].includes(val(6))
+      ? ""
+      : (
+          (val(6) === "图片" ? "◈" : $("signature").value || "PeekatShot") +
+          "　"
+        ).repeat(pos === "平铺" ? 20 : 1);
+  }
+  if (id === "collage")
+    html(
+      "tiles",
+      `<div style="display:flex;align-items:center;justify-content:center;flex-direction:${state.dir || "row"};gap:${val(2, 5)}px;background:${val(3) === "黑色" ? "black" : val(3) === "白色" ? "white" : "transparent"}">${Array.from({ length: count }, (_, i) => '<img alt="示例截图" src="images/' + (i % 2 ? "annotate" : "region") + '.webp">').join("")}</div>`,
+    );
+  if (id === "translation")
+    $("queue").textContent = slots.join(" → ") || "仅本地翻译";
+  if (id === "scroll")
+    $("frames").textContent =
+      "已拼 " +
+      frames +
+      " 帧　" +
+      (val(6) === "接缝"
+        ? "检查第 " + Math.max(1, frames - 1) + " 处接缝"
+        : "全图预览　" + "▰ ".repeat(Math.min(15, frames)));
+}
+function startTimer() {
+  clearInterval(timer);
+  timer = setInterval(() => {
+    seconds++;
+    $("clock").textContent =
+      "● " +
+      [Math.floor(seconds / 60), seconds % 60]
+        .map((n) => String(n).padStart(2, "0"))
+        .join(":");
+  }, 1000);
+}
+function act(i) {
+  let k = id,
+    [name, how, , d] = panel().actions[i],
+    key = k + i;
+  index = i;
+  explain(k, i);
+  say(how);
+  if (d[0] === ">") {
+    if (k === "rules" && i === 15) {
+      for (let n = 2; n <= 12; n++) state["rules" + n] = state["saved" + n];
+    }
+    if (k === "rules" && i === 13)
+      for (let n = 2; n <= 12; n++) state["saved" + n] = val(n);
+    if (k === "size" && i === 1) {
+      let w = +$("w").value,
+        h = +$("h").value;
+      if (w < 1 || h < 1) {
+        say("宽高需要为正数");
+        return;
+      }
+      let scale = Math.min(1, 900 / w, 450 / h);
+      state.rect = [0, 0, w * scale, h * scale];
+    }
+    if (k === "rules" && d === ">prefs") state.configured = true;
+
+    go(d.slice(1));
+    explain(k, i);
+    say(name + " → " + panel().name);
+    return;
+  }
+  if (d[0] === "=") say(d.slice(1));
+  else
+    switch (d) {
+      case "recentGrid":
+        recentExpanded = false;
+        recentZoom = 1;
+        showRecent();
+        break;
+      case "recentExpand":
+        recentExpanded = !recentExpanded;
+        recentZoom = 1;
+        showRecent();
+        break;
+      case "recentZoom":
+        recentZoom = Math.min(4, recentZoom + 0.25);
+        showRecent();
+        break;
+      case "recentSearch":
+        $("recent-query").focus();
+        break;
+      case "shape":
+        tool = lastShape;
+        break;
+      case "draw":
+        tool = isAnnotationPage() ? i + 1 : i;
+        break;
+      case "undo":
+        if (marks.length) redo.push(marks.pop());
+        else say("暂无可撤销标注");
+        paint();
+        break;
+      case "redo":
+        if (redo.length) marks.push(redo.pop());
+        else say("暂无可重做标注");
+        paint();
+        break;
+      case "mask":
+        if (k === "capture" && !state.configured) {
+          go("rules");
+          say("首次使用 · 选好规则后点击「保存并立即打码」");
+          return;
+        }
+        state.configured = true;
+        if (id === "rules") {
+          for (let n = 2; n <= 12; n++) state["saved" + n] = val(n);
+          go("capture", pages.capture.actions.findIndex(([, , , action]) => action === "mask"));
+        }
+        if (state.rules5 === "停用") {
+          say("示例邮箱检测已关闭 · 请手动补框");
+          return;
+        }
+        marks.push({ t: 5, s: 0, x: 457, y: 369, u: 688, v: 409, w: 6 });
+        redo = [];
+        paint();
+        say("示例命中邮箱 1 处 · 请人工复核，未执行真实扫描");
+        break;
+      case "finish":
+      case "cancel":
+        redo = [];
+        if (d === "cancel" && Array.isArray(original)) marks = original.slice();
+        go(state.from || "pin");
+        return;
+      case "all":
+      case "resetRules":
+        rules(d === "all");
+        break;
+      case "delay3":
+      case "delay5": {
+        let n = +d.at(-1);
+        clearInterval(timer);
+        say(n + " 秒后截屏");
+        timer = setInterval(
+          () => (--n ? say(n + " 秒后截屏") : go("region")),
+          1000,
+        );
+        break;
+      }
+      case "auto":
+        clearInterval(timer);
+        timer = setInterval(() => {
+          frames++;
+          decorate();
+          if (frames >= 15) clearInterval(timer);
+        }, 700);
+        break;
+      case "frame":
+        frames++;
+        break;
+      case "pause":
+        clearInterval(timer);
+        break;
+      case "toggle":
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+          say("已暂停");
+        } else {
+          startTimer();
+          say("继续录制示例");
+        }
+        break;
+      case "stop":
+        clearInterval(timer);
+        timer = null;
+        say(seconds ? name + " · 演示结束，未生成文件" : "时间过短");
+        break;
+      case "find":
+        html(
+          "findbox",
+          '<input id="find" placeholder="查找文字"><input id="replacement" placeholder="替换为">',
+        );
+        break;
+      case "replace":
+        if ($("find")?.value) {
+          let a = $("find").value;
+          say("替换 " + ($("text").value.split(a).length - 1) + " 处");
+          draft = $("text").value = $("text").value.replaceAll(
+            a,
+            () => $("replacement").value,
+          );
+        } else {
+          act(3);
+          say("请先输入查找内容");
+          return;
+        }
+        break;
+      case "clean":
+        if (k === "ocr")
+          draft = $("text").value = $("text").value.replace(/\n{2,}/g, "\n");
+        else
+          $("translation").textContent = $("translation").textContent.replace(
+            /\n+/g,
+            " ",
+          );
+        break;
+      case "retry":
+        draft = $("text").value = raw;
+        break;
+      case "clear":
+        $("reply").textContent = "新会话";
+        $("question").value = "";
+        break;
+      case "ask":
+        $("reply").textContent =
+          ($("question").value || "解读截图") +
+          "\n示例回答 · 上午湖边散步，下午走森林小径。未请求模型。";
+        $("question").value = "";
+        break;
+      case "remove":
+        state["removed" + picked] = true;
+        filterHistory("");
+        break;
+      case "confirm":
+        html(
+          "content",
+          "<h3>清空示例历史？</h3><button onclick=\"state.removed0=state.removed1=true;filterHistory('');$('modal').close()\">清空全部</button>",
+        );
+        $("modal").showModal();
+        break;
+      case "add":
+        count = Math.min(64, count + 1);
+        break;
+      case "drop":
+        count = Math.max(1, count - 1);
+        break;
+      case "key":
+        say("按组合键 · Backspace 清除，Esc 取消");
+        document.onkeydown = (e) => {
+          if (["Meta", "Shift", "Control", "Alt"].includes(e.key)) return;
+          e.preventDefault();
+          if (id === "keys" && e.key !== "Escape") {
+            if (e.key === "Backspace") delete state[key];
+            else if (
+              e.metaKey ||
+              e.ctrlKey ||
+              e.altKey ||
+              e.shiftKey ||
+              /^F([1-9]|1[0-9])$/.test(e.key)
+            )
+              state[key] =
+                (e.metaKey ? "⌘" : "") +
+                (e.altKey ? "⌥" : "") +
+                (e.ctrlKey ? "⌃" : "") +
+                (e.shiftKey ? "⇧" : "") +
+                e.key;
+            else say("普通键需搭配修饰键");
+            controls();
+          }
+          document.onkeydown = null;
+        };
+        break;
+      case "clearKeys":
+        for (let j = 0; j < 4; j++) delete state["keys" + j];
+        break;
+      case "prev":
+      case "next":
+        step = Math.max(0, Math.min(3, step + (d === "next" ? 1 : -1)));
+        scene();
+        break;
+      case "slot":
+        if (slots.length < 3) slots.push("模型 " + (slots.length + 1));
+        else say("最多 3 项");
+        break;
+      case "up":
+        if (slots.length) slots.unshift(slots.pop());
+        break;
+      case "down":
+        if (slots.length) slots.push(slots.shift());
+        break;
+      case "del":
+        slots.pop();
+        break;
+      default: {
+        let opts = d.split(",");
+        state[key] = opts[(opts.indexOf(val(i)) + 1) % opts.length];
+        say(name + " · " + val(i));
+        if (id === "region" && i === 1) {
+          state.rect =
+            val(i) === "细选"
+              ? [452, 360, 705, 414]
+              : val(i) === "整屏"
+                ? [1, 1, 899, 449]
+                : [425, 25, 875, 427];
+          paint();
+        }
+        if (id === "size") ratio("w");
+        if (id === "table") table(val(i));
+        if (id === "collage" && i < 2) state.dir = i ? "row" : "column";
+        if (
+          (id === "ocr" && i === 0) ||
+          (id === "translate" && i === 1) ||
+          (id === "ai" && i === 0)
+        )
+          scene();
+        if (id === "ocr" && i === 2)
+          $("text").value =
+            val(i) === "智能分段" ? $("text").value.replace(/\n/g, " ") : raw;
+      }
+    }
+  decorate();
+  controls();
+}
+go("capture");
