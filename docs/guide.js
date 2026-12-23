@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id),
   say = (s) => ($("message").textContent = s);
 const groups = {
   截屏与标注: "capture region size rules scroll record",
-  桌面与编辑: "menu more quick pin edit recent history collage beauty",
+  桌面与编辑: "menu more quick pin edit recent history collage beauty export",
   识别与对话: "ocr table translate ai",
   引导与偏好设置:
     "intro general keys prefs pinprefs access providers translation chat",
@@ -13,6 +13,8 @@ let id = "capture",
   trail = [],
   state = {},
   timer,
+  countdown = false,
+  cancelDrawing,
   marks = [],
   redo = [],
   step = 0,
@@ -100,6 +102,10 @@ function explain(k, i) {
     "info",
     `<small>${p.name}　/　当前工作区</small><h1>${a}</h1><b>当前需求</b><p>${purpose || p.goal}</p><h3>如何操作</h3><p>${b}</p><h3>实现与边界</h3><p>${c}</p><h3>原型反馈</h3><p>${isMosaic ? "在示例图中拖框预览选中的贴纸，可撤销。在 Mac 应用中可以点选已有遮挡再修改。" : d[0] === ">" ? "进入「" + pages[d.slice(1)].name + "」。" : d === "shape" ? "在选项里切换方框或椭圆，拖动画出形状。浏览器保存示例中的选择。" : d === "draw" ? "在图中操作，试用后可撤销。文字吸附和图层处理为简化演示。" : d[0] === "=" ? d.slice(1) : "通过示例状态预览操作。实际效果以 Mac 应用为准。"}</p><small>源码位置</small><br><code>${source}</code><details><summary>版本变更　${rows.length}</summary>${changesHTML(rows) || "<p>以当前工作区为记录起点，暂无已核对的更早差异。</p>"}</details>${k !== id ? '<button onclick="explain(id,index)">查看当前页面说明 →</button>' : ""}`,
   );
+  const steps = $("info").querySelector("h3 + p");
+  const shortcut = document.createElement("p");
+  shortcut.textContent = escapeHelp;
+  steps?.after(shortcut);
   $("info").scrollTop = 0;
 }
 function go(k, i = 0, back = false) {
@@ -107,9 +113,13 @@ function go(k, i = 0, back = false) {
     original = marks.slice();
     state.from = id === "pin" ? "pin" : "history";
   }
-  if (!back && k !== id) trail.push([id, index]);
+  if (!back && k !== id && !$("window").hidden) trail.push([id, index]);
   document.onkeydown = null;
   clearInterval(timer);
+  countdown = false;
+  cancelDrawing = null;
+  moreMosaicOpen = false;
+  $("window").hidden = false;
   id = k;
   index = i;
   tool = isAnnotationPage() ? (panel().actions[i][3] === "draw" ? i + 1 : lastShape) : 0;
@@ -129,10 +139,50 @@ function go(k, i = 0, back = false) {
   document.querySelector("article").scrollTop = 0;
 }
 $("search").oninput = list;
-$("back").onclick = () => {
-  let [k, i] = trail.pop() || ["menu", 0];
-  go(k, i, true);
-};
+function leavePage() {
+  if (id === "edit" && Array.isArray(original)) marks = original.slice();
+  if (id === "rules") {
+    for (let n = 2; n <= 12; n++) state["rules" + n] = state["saved" + n];
+  }
+  if (id === "capture" || id === "region") {
+    marks = [];
+    redo = [];
+    delete state.rect;
+  }
+  const previous = trail.pop();
+  if (previous) {
+    go(previous[0], previous[1], true);
+  } else {
+    clearInterval(timer);
+    countdown = false;
+    document.onkeydown = null;
+    $("window").hidden = true;
+    say("已退出示例 · 从左侧功能目录选择页面");
+  }
+}
+$("back").onclick = leavePage;
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+      $("modal").open || document.onkeydown) return;
+  event.preventDefault();
+  if (event.repeat || $("window").hidden) return;
+  if (countdown) {
+    clearInterval(timer);
+    countdown = false;
+    say("已取消延时截屏");
+  } else if (moreMosaicOpen) {
+    moreMosaicOpen = false;
+    options();
+    document.querySelector("#options [aria-expanded]")?.focus();
+  } else if (cancelDrawing?.()) {
+    say("已取消本次绘制");
+  } else if (id === "recent" && recentExpanded) {
+    act(0);
+  } else {
+    leavePage();
+  }
+});
 $("reset").onclick = () => {
   color = "#e55335";
   width = 6;
@@ -532,10 +582,13 @@ function drawing() {
     );
     m = null;
   };
-  el.onpointercancel = () => {
+  cancelDrawing = () => {
+    if (!m) return false;
     m = null;
     paint();
+    return true;
   };
+  el.onpointercancel = cancelDrawing;
 }
 const recentExamples = [
   ["行程标注", "annotate"], ["窗口选区", "region"], ["路线识字", "ocr"],
@@ -605,6 +658,7 @@ function scene() {
   if (id === "size")
     s =
       '宽 <input id="w" type=number min=1 value=900 style="width:95px"> 高 <input id="h" type=number min=1 value=450 style="width:95px"> px';
+  if (id === "export") s = exportDemo();
   if (id === "scroll") s = '<div id="frames"></div>';
   if (id === "record") s = '<h1 id="clock">● 00:00</h1>';
   if (id === "intro")
@@ -654,6 +708,53 @@ function scene() {
   if (id === "ai") $("question").onfocus = () => explain(id, 7);
   if (id === "beauty") $("signature").onfocus = () => explain(id, 6);
   decorate();
+}
+function exportDemo() {
+  const labels = pages.export.actions.map(([label]) => label);
+  const select = (i, options) => `<select id="export-${i}" onchange="refreshExportDemo(${i})">${options.map(option => `<option>${option}</option>`).join("")}</select>`;
+  const input = (i, value, step = 1) => `<input id="export-${i}" type="number" min="${step}" step="${step}" value="${value}" style="width:7em" oninput="refreshExportDemo(${i})">`;
+  const row = (i, control, hidden = false) => `<p id="export-row-${i}" ${hidden ? "hidden" : ""}><label for="export-${i}">${labels[i]} </label>${control}</p>`;
+  return '<details id="export-options"><summary id="export-8" onclick="explain(\'export\',8)">导出选项</summary>' +
+    `<p><label>宽度 ${input(1, 900)}</label> × <label>高度 ${input(2, 450)}</label><br>
+      <label><input id="export-0" type="checkbox" checked onchange="refreshExportDemo(0)"> 锁定比例</label>
+      <button id="export-9" type="button" onclick="refreshExportDemo(9)">恢复原尺寸</button></p>` +
+    row(3, select(3, ["完整保留并补边", "裁剪填满"]), true) +
+    row(4, select(4, ["不限", "256 KB", "1 MB", "自定义"])) +
+    row(5, input(5, 128, 0.001), true) + row(6, select(6, ["KB", "MB"]), true) +
+    row(7, select(7, ["PNG", "JPEG", "TIFF"])) + "</details>" +
+    '<output id="export-summary" aria-live="polite">900 × 450 像素 · PNG · 交互演示</output>';
+}
+function refreshExportDemo(control) {
+  const field = (i) => $("export-" + i);
+  if (control === 1 || control === 2) field(0).dataset.anchor = control;
+  if (control === 9) {
+    field(1).value = 900;
+    field(2).value = 450;
+    field(0).checked = true;
+    field(0).dataset.anchor = 1;
+  }
+  const locked = field(0).checked, limit = field(4).selectedIndex;
+  if (locked && [0, 1, 2].includes(control)) {
+    const anchor = +(field(0).dataset.anchor || 1);
+    const value = field(anchor).valueAsNumber;
+    if (value > 0) field(anchor === 1 ? 2 : 1).value = Math.max(1, Math.round(value * (anchor === 1 ? 0.5 : 2)));
+  }
+  const visible = { 3: !locked, 5: limit === 3, 6: limit === 3 };
+  for (const [i, show] of Object.entries(visible)) $("export-row-" + i).hidden = !show;
+  if (control === 4 && limit && field(7).dataset.previous === undefined) {
+    field(7).dataset.previous = field(7).value;
+    field(7).value = "JPEG";
+  } else if (control === 4 && !limit && field(7).dataset.previous !== undefined) {
+    field(7).value = field(7).dataset.previous;
+    delete field(7).dataset.previous;
+  }
+  const width = field(1).valueAsNumber, height = field(2).valueAsNumber;
+  const formattedLimit = limit === 3 ? field(5).value + " " + field(6).value : field(4).value;
+  $("export-summary").textContent = Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && (limit !== 3 || +field(5).value > 0)
+    ? `${width} × ${height} 像素 · ${field(7).value}${limit ? " · 上限 " + formattedLimit : ""} · 交互演示`
+    : "请输入正数";
+  index = control;
+  explain("export", control);
 }
 function ratio(key) {
   let [a, b] = val(0).split(":").map(Number);
@@ -823,6 +924,13 @@ function act(i) {
   if (d[0] === "=") say(d.slice(1));
   else
     switch (d) {
+      case "exportControl": {
+        const target = $("export-" + i);
+        const options = $("export-options");
+        options.open = i === 8 ? !options.open : true;
+        if (!target.closest("p")?.hidden) target.focus();
+        break;
+      }
       case "recentGrid":
         recentExpanded = false;
         recentZoom = 1;
@@ -890,6 +998,7 @@ function act(i) {
       case "delay5": {
         let n = +d.at(-1);
         clearInterval(timer);
+        countdown = true;
         say(n + " 秒后截屏");
         timer = setInterval(
           () => (--n ? say(n + " 秒后截屏") : go("region")),
@@ -988,6 +1097,7 @@ function act(i) {
       case "key":
         say("按组合键 · Backspace 清除，Esc 取消");
         document.onkeydown = (e) => {
+          if (e.defaultPrevented || e.isComposing || $("modal").open) return;
           if (["Meta", "Shift", "Control", "Alt"].includes(e.key)) return;
           e.preventDefault();
           if (id === "keys" && e.key !== "Escape") {
@@ -1007,6 +1117,8 @@ function act(i) {
                 e.key;
             else say("普通键需搭配修饰键");
             controls();
+          } else {
+            say("已取消快捷键录制");
           }
           document.onkeydown = null;
         };

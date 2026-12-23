@@ -61,7 +61,6 @@ def simulate(name):body(name,'Book.notice()')
 file('Services/HistoryManager')
 sub('static let shared = HistoryManager()', 'static let shared = HistoryManager(directory:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))')
 sub('        try? fileManager.createDirectory(at: baseDirectory, withIntermediateDirectories: true)\n        loadMetadata()', '')
-sub('        pending[id] = cgImage','        pending[id] = cgImage')
 s=s[:s.index('        storage.async',s.index('func record('))]+'        return item\n    }\n\n'+s[s.index('    func updateOCRText'):]
 body('removeFile','pending.removeValue(forKey:item.id)')
 body('saveMetadata','return')
@@ -78,10 +77,22 @@ save()
 file('Services/SpeechService');simulate('speak');save()
 file('Capture/CaptureCoordinator')
 body('copyImageToPasteboard','Book.output(cgImage)')
-body('presentSavePanel','Book.output(cgImage); return false')
+body('presentSavePanel','Book.open("export",cgImage); return false')
 body('startCapture','Book.open("region")')
 save()
 file('SettingsWindow');expose('SettingsRootView')
+s=s.replace('        Form {','        ScrollViewReader { proxy in\n        Form {',1)
+sub('    }\n\n    private func updateLaunchAtLogin', """        .onReceive(NotificationCenter.default.publisher(for: .init("GuideTour.general"))) { _ in
+            proxy.scrollTo("format", anchor: .center)
+        }
+        }
+    }
+
+    private func updateLaunchAtLogin""")
+sub('                if settings.defaultSaveFormat == .jpeg {',"""                .background(TourAnchor(key:"format",action:{}))
+                .id("format")
+                if settings.defaultSaveFormat == .jpeg {""")
+sub('step: 0.05)\n                        Text("\\(Int((settings.jpegQuality', 'step: 0.05).background(TourAnchor(key:"quality",action:{}))\n                        Text("\\(Int((settings.jpegQuality')
 buttons('', 'general.2 general.7 keys.4 prefs.5 access.3 access.2 - -')
 sub('.id(settings.appLanguage.rawValue)', '.id(settings.appLanguage.rawValue)\n        .onChange(of:selectedTab) { _, tab in Book.tab(tab) }')
 sub('(SMAppService.mainApp.status == .enabled)','false')
@@ -104,12 +115,25 @@ file('PrivacyRedactionConfigWindow');expose('PrivacyRedactionConfigView')
 buttons('rules','15 0 1 @Book.rule(category) 15 -')
 bindings('rules',{'settings.customSensitiveKeywords':12});save()
 file('AIProvidersSettingsTab')
+sub('private var providerDetails: some View {', 'private var providerDetails: some View { ScrollViewReader { proxy in')
+sub('                providerActions\n','                providerActions.id("actions")\n')
+sub('        }\n        .frame(maxWidth: .infinity, maxHeight: .infinity)\n    }\n\n    private var overview',"""        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onReceive(NotificationCenter.default.publisher(for:.init("GuideScroll.models"))) { _ in
+            proxy.scrollTo("actions",anchor:.bottom)
+        }
+        }
+    }
+
+    private var overview""")
+sub('text: $modelSearchText)','text: $modelSearchText).background(TourAnchor(key:"modelSearch",action:{}))')
 buttons('providers','0 1 4 3 2 5 16 17 18 9 10 8 7 11')
 sub('NSWorkspace.shared.open(keyURL)','Book.notice()')
 sub('NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)','Optional("demo-only")')
-sub('text: $draftAPIKey)', 'text: .constant(draftAPIKey)).disabled(true)')
+sub('text: $draftAPIKey)', 'text: .constant(draftAPIKey)).disabled(true).overlay(Color.clear.contentShape(Rectangle()).onTapGesture { Book.hit("providers.13"); Book.notice() })')
 bindings('providers',{'draftCustomName':12,'draftBaseURL':14,'draftModel':15,'modelSearchText':6})
 body('fetchModels','fetchedModelsByProvider[selectedProviderID] = Book.models; isModelListExpanded = true; fetchStatus = "离线示例模型"')
+sub('onJumpToTranslation() }','if Book.host.player.routing { Book.open("translation") } else { onJumpToTranslation() } }')
 body('runConnectionTest','testStatus = "演示模式，未请求接口"; Book.notice()')
 save()
 file('TranslationSettingsTab')
@@ -151,7 +175,6 @@ save()
 file('AIChatWindow');expose('AIChatFloatingView')
 buttons('ai','0 5 4 1 10 1 11 2 3 8 9 6 12 7')
 bindings('ai',{'viewModel.draftPrompt':13})
-sub('let historySnapshot = store.session(withID: sessionID)?.messages ?? [userMsg]','let historySnapshot = store.session(withID: sessionID)?.messages ?? [userMsg]')
 a=s.index('        let historySnapshot')
 s=s[:a]+'''        Book.hit("ai.7")
         store.appendMessage(AIChatMessage(role:.assistant,text:"演示回答 · 行程从上午 9:30 开始，下午 2 点返回码头。未请求模型。"),to:sessionID)
@@ -172,7 +195,7 @@ buttons('beauty','11 10 9 15 17 18 0')
 bindings('beauty',{'activeTab':12,'viewModel.options.frameStyle':1,'viewModel.options.aspectRatio':2,'viewModel.options.padding':3,'viewModel.options.cornerRadius':4,'viewModel.options.shadowRadius':5,'viewModel.options.watermark.mode':6,'viewModel.options.watermark.layout':7})
 body('pickWatermarkImage','watermarkCGImage = NSApp.applicationIconImage.cgImage(forProposedRect:nil,context:nil,hints:nil); watermarkImageName = "PeekatShot.png"; rerender()')
 body('copyResult','if let img = renderedCGImage { Book.output(img) }')
-body('saveResult','if let img = renderedCGImage { Book.output(img) }')
+body('saveResult','if let img = renderedCGImage { Book.open("export",img) }')
 body('pinResult','if let img = renderedCGImage { Book.pin(img) }')
 save()
 file('CollageWindow');expose('CollageView')
@@ -197,15 +220,23 @@ sub('CollageController.shared.show(items: Array(filteredItems.filter { selectedI
 sub('NSWorkspace.shared.activateFileViewerSelecting([HistoryManager.shared.imageURL(for: item)])','Book.notice()')
 save()
 file('RecentHistory');expose('RecentBrowser')
-buttons('recent','0 2 2 2 1 4 5')
+buttons('recent','0 7 8 9 1 4 5')
+sub('            isExpanded.toggle()', '            Book.hit("recent.1"); isExpanded.toggle()')
+sub('            selection.step(offset, in: results)', '            Book.hit("recent.0"); selection.step(offset, in: results)')
+sub('func finish(copy: Bool) {','func finish(copy: Bool) { Book.hit(copy ? "recent.4":"recent.5")')
 bindings('recent',{'controller.selection.query':3})
 sub('private func handle','func handle')
-sub('else { panel?.orderOut(nil) }','else { Book.back() }')
 save()
 file('QuickAccessOverlay');expose('QuickAccessCardView')
 body('mouseDragged','Book.notice()')
 save()
 file('Pin/PinAnnotationWindow');expose('PinAnnotationEditorView')
+sub('private var toolbarView: CaptureToolbarView!', 'private(set) var toolbarView: CaptureToolbarView!')
+for cb,i in [('onColorChanged',19),('onLineWidthChanged',20),('onFilledChanged',21),('onTextBackgroundChanged',22),('onBadgeBorderColorChanged',23)]:
+    s,n=re.subn(cb+r': \{ \[weak self\] \w+ in',lambda m:m[0]+' Book.hit("edit.'+str(i)+'");',s)
+    assert n==1
+sub('onMosaicStyleChanged: { [weak self] style in','onMosaicStyleChanged: { [weak self] style in Book.style(style)')
+
 sub('private func selectTool(_ tool: AnnotationTool) {','func selectTool(_ tool: AnnotationTool) { Book.tool(tool)')
 for name,i in [('performUndo',10),('performRedo',11),('runOCR',14),('runQRCode',15)]:
     sub('private func '+name+'() {','func '+name+'() { Book.hit("edit.'+str(i)+'")')
@@ -222,7 +253,6 @@ for name,i in [('toggleTextSelectionMode',0),('translatePin',1),('openAnnotation
         s,n=re.subn('func '+name+r'\([^\n]*?\{',lambda m:m[0]+' Book.hit("pin.'+str(i)+'");',s)
         assert n==1,name
 sub('self?.controller?.setTextSelectionMode(false)','Book.hit("pin.21"); self?.controller?.setTextSelectionMode(false)')
-sub('        window.ignoresMouseEvents = enabled','        window.ignoresMouseEvents = false') if '        window.ignoresMouseEvents = enabled' in s else None
 save()
 file('Pin/PinManager')
 body('pinTextCard','if let image = Self.renderTextNoteCard(text:text) { Book.pin(image) }')
@@ -231,11 +261,12 @@ file('./AppDelegate')
 sub('statusItem.button?.toolTip','statusItem?.button?.toolTip')
 sub('let desktopHidden = DesktopIconsService.shared.areIconsHidden','let desktopHidden = Book.desktopHidden')
 sub('let pinCount = PinManager.shared.activePinCount','let pinCount = Book.pinCount')
-sub('if PinManager.shared.hasClickThroughPins','if Book.pinCount > 0')
+sub('if PinManager.shared.hasClickThroughPins','if Book.host.pinned?.isClickThrough == true')
+sub('PinManager.shared.allPinsHidden','(Book.host.pinned?.window?.isVisible != true)')
 save()
 file('Capture/RegionRecorderController')
 sub('private func showControlBar','func showControlBar')
-sub('        panel.contentView = root\n        panel.orderFrontRegardless()\n        controlWindow = panel','        Book.control = root; elapsedSeconds = 0; isPaused = false; startTimer()')
+sub('        panel.contentView = root\n        panel.onEscape = { [weak self] in self?.cancelRecording() }\n        panel.makeKeyAndOrderFront(nil)\n        controlWindow = panel','        Book.control = root; elapsedSeconds = 0; isPaused = false; startTimer()')
 sub('private var timer: Timer?', 'var timer: Timer?')
 sub('        isPaused.toggle()','        Book.hit("record.0"); isPaused.toggle()')
 for i,name in enumerate(['exportAsGIF','exportAsMP4','cancelRecording'],1):
@@ -248,7 +279,25 @@ file('Capture/CaptureSizeEditor')
 for func,i in [('applyEditing',1),('cancelEditing',2)]:
     sub('func '+func+'() {','func '+func+'() { Book.hit("size.'+str(i)+'");')
 save()
+file('Capture/CaptureToolbarView')
+sub('private func chooseMosaicStyle', 'func chooseMosaicStyle')
+sub('private var mosaicStyle:', 'private(set) var mosaicStyle:')
+sub('private func showMosaicPicker() {','func showMosaicPicker() { Book.hit(Book.host.model.page == "edit" ? "edit.25":"capture.30")')
+
+
+save()
 file('Capture/CaptureCanvasView')
+for anchor,key in [
+    ('stepHierarchy(by: mods.contains(.shift) ? 1 : -1, wraps: true)','region.1'),
+    ('isFocusLocked.toggle()','region.2'),
+    ('if case .idleHover = phase, chars == "v", mods.isEmpty {','region.3'),
+    ('if chars == "a" && mods.contains(.command) {','region.7'),
+    ('stepReview(back: mods.contains(.shift) || chars == "[")','capture.47'),
+    ('if case .editing = phase, chars == "p", mods.isEmpty {','capture.48'),
+    ('if document.remove(id: selID) {','capture.49')]:
+    sub(anchor,anchor+' Book.hit("'+key+'")' if anchor.endswith('{') else anchor+'; Book.hit("'+key+'")')
+sub('private var toolbarView: CaptureToolbarView!', 'private(set) var toolbarView: CaptureToolbarView!')
+sub('func guideSize() {','func guideEndSize() { finishExactSizeEditing(apply:false) }\n    func guideSize() {')
 sub('enableElementSnap: settings.enableElementSnapping','enableElementSnap: false')
 sub('if settings.enableElementSnapping,','if false,')
 for cb,i in [('onColorChanged',24),('onLineWidthChanged',25),('onFilledChanged',26),('onTextBackgroundChanged',27),('onBadgeBorderColorChanged',28)]:
@@ -256,8 +305,9 @@ for cb,i in [('onColorChanged',24),('onLineWidthChanged',25),('onFilledChanged',
     assert n==1
 save()
 file('Services/UpdateCheckerService')
+sub('NSApp.activate(ignoringOtherApps: true)','')
 sub('private func presentAlert','func presentAlert')
-s=s[:s.index('        let response = alert.runModal()')]+'''        Book.alert = alert
+s=s[:s.index('        let response = alert.runModalWithEscape()')]+'''        Book.alert = alert
     }
 }
 '''
@@ -272,12 +322,114 @@ for name in ['HistoryWindow','AIChatWindow','RecentHistory','Pin/PinAnnotationWi
     s=re.sub(r'OCRResultWindowController.shared.present\(cgImage: (\w+), result: [^\n]*\)',r'Book.open("ocr",\1)',s)
     s=re.sub(r'^ +ToastHUD.shared.show\(L10n.t\("(Copied|Generated)[^\n]+', '        Book.notice()',s,flags=re.M)
     save()
-file('Services/DelayedCaptureHUD')
-sub('NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in','NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in\n            defer {}')
-a=s.index('            defer {}')
-b=s.index('\n        }',a)
-s=s[:b]+'\n            return event'+s[b:]
+file('Capture/CaptureSizeEditor')
+sub('let editsWidth = field === widthField','let editsWidth = field === widthField; Book.hit(editsWidth ? "size.3":"size.4")')
+sub('func ratioChanged() {','func ratioChanged() { defer { Book.hit("size.0") }')
+save()
+
+# Mount only the native accessory, without installing a real save panel.
+file('Capture/ImageExportAccessory')
+body('install','return')
+sub('func controlsChanged(_ sender: NSPopUpButton?) {','func controlsChanged(_ sender: NSPopUpButton?) { if let sender, let i=[placementPicker,limitPicker,unitPicker,formatPicker].firstIndex(of:sender) {Book.hit("export."+String([3,4,6,7][i]))}')
+sub('func controlTextDidChange(_ obj: Notification) {','func controlTextDidChange(_ obj: Notification) { if let field=obj.object as? NSTextField { Book.hit(field === widthField ? "export.1":field === heightField ? "export.2":"export.5") }')
+save()
+
+# Internal playback accessors only exist in the temporary guide target.
+file('Capture/CaptureToolbarView')
+sub('private func toggleTool(','''func tourButton(_ tool: AnnotationTool) -> NSButton? { toolButtons[tool] }
+    func tourWidth(_ last: Bool) -> NSButton? { last ? widthButtons.last?.1 : widthButtons.first?.1 }
+    func tourStyle(_ style: MosaicStyle) -> NSButton? { mosaicButtons[style] }
+    func tourShape(_ tool: AnnotationTool) -> NSButton? { shapeButtons[tool] }
+    var tourUndo: NSButton { undoButton }
+    var tourRedo: NSButton { redoButton }
+    private func toggleTool(''')
+save()
+file('Pin/PinAnnotationWindow')
+sub('private var imageDisplayRect:', 'var imageDisplayRect:')
+sub('private func endTextEditing(', 'func endTextEditing(')
 save()
 file('Capture/CaptureSizeEditor')
-sub('func ratioChanged() {','func ratioChanged() { Book.hit("size.0");')
+sub('func focusWidth() {','''func tourWidth(_ value: Int) {
+        widthField.stringValue = String(value)
+        updatePreview(from: widthField)
+    }
+    var tourField: NSView { widthField }
+    func focusWidth() {''')
+save()
+file('Capture/ImageExportAccessory')
+sub('func toggleOptions() {','func toggleOptions() { Book.hit("export.8")')
+sub('func toggleRatioLock() {','func toggleRatioLock() { Book.hit("export.0")')
+sub('func restoreOriginalSize() {','func restoreOriginalSize() { Book.hit("export.9")')
+sub('func install(in panel:', '''func tourPicker(_ index: Int) -> NSPopUpButton { [placementPicker, limitPicker][index] }
+    func tourSizeField(width: Bool) -> NSTextField { width ? widthField : heightField }
+    func tourSetSize(_ value: Int, width: Bool) {
+        let field = tourSizeField(width: width)
+        field.stringValue = String(value)
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+    }
+    var tourRatioLock: NSButton { lockRatio }
+    var tourResetSize: NSButton { resetSize }
+    func install(in panel:''')
+save()
+file('Services/PermissionService')
+sub('    func refresh()','''    func demoStatus(_ count: Int) {
+        hasScreenRecordingPermission = count >= 1
+        hasAccessibilityPermission = count >= 2
+    }
+    func refresh()''')
+save()
+# Drive local SwiftUI state using the same bindings as manual interaction.
+for name,page,code in [
+    ('OnboardingWindow','intro','currentStep = Step(rawValue: step) ?? .welcome'),
+    ('HistoryWindow','history','selectedIDs = Set(manager.items.prefix(step).map(\\.id))'),
+    ('BeautifyWindow','beauty','activeTab = step == 0 ? .style : .watermark'),
+    ('ShortcutRecorderView','keys','if action == .capture { isRecording = step == 1 }'),
+    ('AIProvidersSettingsTab','providers','if step == 0 { isModelListExpanded = false; modelSearchText = "" } else { fetchModels(); modelSearchText = step == 2 ? "vision" : "" }'),
+    ('TranslationSettingsTab','translation','if let slot = settings.translationSlots.first { if step == 0 { expandedSlotID = nil; slotStatusMessage = [:] } else if step == 1 { fetchModelsForSlot(slot) } else { testSlot(slot) } }'),
+    ('AIChatSettingsTab','chat','if step == 0 { isListExpanded = false; searchText = "" } else { fetchVisionModels(); searchText = step == 2 ? "vision" : "" }'),
+]:
+    file(name)
+    a=s.index('    var body: some View {')
+    b=s.index('\n    }',a)
+    s=s[:b]+'''
+        .onReceive(NotificationCenter.default.publisher(for: .init("GuideTour.'''+page+'''"))) { event in
+            guard let step = event.object as? Int else { return }
+            '''+code+'''
+        }'''+s[b:]
+    save()
+file('Pin/PinAnnotationWindow')
+sub('func selectTool(_ tool: AnnotationTool) {','''func tourClear() { endTextEditing(commit:false); document.clear(); selectTool(.select) }
+    var tourItems:[AnnotationItem] { document.items }
+    func selectTool(_ tool: AnnotationTool) {''')
+save()
+file('Capture/CaptureCanvasView')
+sub('private var sizeEditor: CaptureSizeEditor?', 'var tourEditor: CaptureSizeEditor? { sizeEditor }\n    private var sizeEditor: CaptureSizeEditor?')
+save()
+
+# Keep tour targets attached to the original controls, regardless of toolbar width.
+file('Capture/CaptureToolbarView')
+sub('private func buildMainBar() {','''private(set) var tourActions = [String:NSButton]()
+    private func buildMainBar() {''')
+for button,key in [('redactBtn','mask'),('aiBtn','ai'),('transBtn','translate'),('ocrBtn','ocr'),('qrBtn','qr'),('scrollBtn','scroll'),('recBtn','record'),('beautifyBtn','beauty'),('saveBtn','export'),('pinBtn','pin'),('copyBtn','copy'),('cancelBtn','cancel')]:
+    anchor='stack.addArrangedSubview('+button+')'
+    sub(anchor,anchor+'; tourActions["'+key+'"] = '+button)
+save()
+file('QuickAccessOverlay')
+sub('let actionBar = NSStackView(views: [pinBtn','tourButtons = [pinBtn, annotateBtn, translateBtn, ocrBtn, saveBtn]\n        let actionBar = NSStackView(views: [pinBtn')
+sub('class QuickAccessCardView: NSVisualEffectView {','class QuickAccessCardView: NSVisualEffectView {\n    private(set) var tourButtons:[NSButton]=[]')
+save()
+file('Capture/CaptureCanvasView')
+sub('private var scanID: UUID?', '''var tourScanning:Bool {scanID != nil}
+    var tourPreview:Bool {preview != nil}
+    var tourRect:CGRect {selectionRect}
+    private var scanID: UUID?''')
+save()
+# Reuse the original SwiftUI label and action in both manual and guided modes.
+for name in ['HistoryWindow','RecentHistory','OCRResultWindow','AIChatWindow','BeautifyWindow','TranslateResultWindow','CollageWindow','AIProvidersSettingsTab','AIChatSettingsTab','TranslationSettingsTab','TableResultWindow','SettingsWindow','PrivacyRedactionConfigWindow','OnboardingWindow','Capture/ScrollingCaptureController']:
+    file(name)
+    s=re.sub(r'(?m)^( +)Button \{ Book.hit\("([a-z]+\.\d+)"\);',r'\1TourButton("\2") { Book.hit("\2");',s)
+    s=re.sub(r'(?m)^( +)Button\((L10n.t\([^\n]*?\))\) \{ Book.hit\("([a-z]+\.\d+)"\);',r'\1TourButton("\3", \2) { Book.hit("\3");',s)
+    save()
+file('Capture/ScrollingCaptureController')
+s=re.sub(r'Button\(action: \{ Book.hit\("(scroll\.\d+)"\); (\w+)\(\) \}\) \{', r'TourButton("\1") { Book.hit("\1"); \2() } label: {',s)
 save()

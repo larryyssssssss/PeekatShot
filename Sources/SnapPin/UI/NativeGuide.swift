@@ -13,22 +13,21 @@
     @Published var detail = ""
     @Published var page = "capture"
     @Published var query = ""
-    var pages = [String:GuidePage]()
-    var activate: (String) -> Void = { _ in }
+    @Published var tourPage: String?
+    var directoryPage: String { tourPage ?? page }
+    var pages = [String: GuidePage]()
+
     var rows: [String: [String]] = [:]
     var history: [String: [[String]]] = [:]
-    let groups = [
-      ("选区", ["region", "size", "color"]),
-      (
-        "标注",
-        [
-          "rectangle", "ellipse", "arrow", "pen", "highlighter", "text", "stepNumber", "spotlight",
-          "ruler", "eraser",
-        ]
-      ),
-      ("隐私", ["mosaic", "mask"]),
-      ("编辑", ["undo", "redo", "copy"]),
-    ]
+    var aliases = [String: String]()
+    var focusKey: String {
+      if current == "mosaic", !detail.isEmpty,
+        let i = MosaicStyle.allCases.firstIndex(where: { $0.label == detail })
+      {
+        return "capture." + String(31 + i)
+      }
+      return aliases[current] ?? current
+    }
     init() {
       // Read the same bundled, project-owned catalog as the HTML guide.
       let ctx = JSContext()!
@@ -36,7 +35,9 @@
         contentsOf: Bundle.main.url(forResource: "features", withExtension: "js")!, encoding: .utf8)
       ctx.evaluateScript(source)
       let data = ctx.evaluateScript("JSON.stringify(nativeCatalog())")!.toString()!
-      pages = try! JSONDecoder().decode([String:GuidePage].self,from:Data(data.utf8))
+      pages = try! JSONDecoder().decode([String: GuidePage].self, from: Data(data.utf8))
+      let styleKeys = ctx.evaluateScript("mosaicStyles.map(s=>s.key)")!.toArray() as! [String]
+      precondition(styleKeys == MosaicStyle.allCases.map(\.rawValue))
       let changes = ctx.evaluateScript("changes")?.toDictionary() as? [String: [[String]]] ?? [:]
       let keys = [
         "rectangle", "arrow", "pen", "highlighter", "mosaic", "text", "stepNumber", "spotlight",
@@ -49,37 +50,26 @@
       ] {
         let entries = ctx.evaluateScript("pages." + page + ".actions")!.toArray() as! [[String]]
         precondition(entries.count == ids.count, "Update NativeGuide catalog mapping")
-        for (key, row) in zip(ids, entries) {
+        for (index, pair) in zip(ids, entries).enumerated() {
+          let (key, row) = pair
+          aliases[key] = page + "." + String(index)
           rows[key] = row
           history[key] = changes[page + "/" + row[0]]
         }
       }
-      for (id,page) in pages {
-        for (i,row) in page.rows.enumerated() {
-          let key = id+"."+String(i)
+      for (id, page) in pages {
+        for (i, row) in page.rows.enumerated() {
+          let key = id + "." + String(i)
           rows[key] = row
-          let inherited = (id == "edit" || (id == "capture" && i>=30)) ? changes["capture/"+(i>=30 ? "马赛克 6":row[0])] : nil
-          history[key] = changes[id+"/"+row[0]] ?? inherited
+          let inherited =
+            (id == "edit" || (id == "capture" && (30...46).contains(i)))
+            ? changes["capture/" + (i >= (id == "edit" ? 25 : 30) ? "马赛克 6" : row[0])] : nil
+          history[key] = changes[id + "/" + row[0]] ?? inherited
         }
       }
+      aliases["ellipse"] = "capture.0"
       rows["ellipse"] = rows["rectangle"]
       history["ellipse"] = history["rectangle"]
-    }
-    func title(_ key: String) -> String {
-      if key.contains(".") { return rows[key]?[0] ?? key }
-      switch key {
-      case "rectangle": return "方框"
-      case "ellipse": return "椭圆"
-      case "region": return "重新框选"
-      case "color": return "放大镜与取色"
-      case "selection": return "移动与缩放"
-      case "copy": return "成图预览"
-      case "size": return "选区尺寸"
-      case "mask": return "自动打码"
-      default:
-        return AnnotationTool(rawValue: key)?.label ?? rows[key]?[0].components(separatedBy: " ")
-          .first ?? key
-      }
     }
     func show(_ key: String) {
       note = ""
@@ -97,38 +87,72 @@
     @ObservedObject var model: GuideModel
     @State private var expanded = false
     var body: some View {
-      let key = model.current
+      let key = model.focusKey
       let row = model.rows[key] ?? ["", "", ""]
-      let page = model.pages[key.split(separator:".").count == 2 ? String(key.split(separator:".")[0]) : model.page]
+      let page = model.pages[
+        key.split(separator: ".").count == 2 ? String(key.split(separator: ".")[0]) : model.page]
       let history = model.history[key] ?? []
+      let index = Int(key.split(separator: ".").last ?? "") ?? 0
+      let purpose = page?.intents[index] ?? ""
       let source = page?.file ?? "Capture/CaptureCanvasView"
       ScrollView {
         VStack(alignment: .leading, spacing: 13) {
-          Text("当前工作区   /   原生演示").font(.caption.bold()).foregroundStyle(.secondary)
-          Text(model.title(key)).font(.title.bold())
+          if let overview = model.pages[model.page] {
+            Text(overview.name).font(.headline).foregroundStyle(.teal)
+            Text(
+              model.page == "capture"
+                ? "圈出重点、手写批注或遮住隐私。点下方工具栏里的绘图按钮，切换演示。想亲自画，点「自己试试」。"
+                : model.page == "pin" ? "用贴图对照其他窗口。鼠标悬停显示快捷工具，右键可调整方向、缩放和透明度。" : overview.goal
+            ).font(.callout).foregroundStyle(.secondary)
+            Menu("查阅按钮说明") {
+              ForEach(overview.rows.indices, id: \.self) { i in
+                Button(overview.rows[i][0]) {
+                  Book.host.player.stop()
+                  Book.hit(model.page + "." + String(i))
+                }
+              }
+            }.menuStyle(.borderlessButton)
+            Divider()
+          }
+          Text(row[0]).font(.title.bold())
+          if let page, page.name != model.pages[model.page]?.name {
+            Button("查看「" + (model.pages[model.page]?.name ?? "") + "」说明") {
+              Book.hit(model.page + ".0")
+            }
+          }
           if !model.detail.isEmpty { Text(model.detail).foregroundStyle(.teal).bold() }
           if !model.note.isEmpty {
             Text(model.note).foregroundStyle(.secondary).padding(9).background(
               .quaternary, in: RoundedRectangle(cornerRadius: 8))
           }
-          Text(page?.goal ?? "").foregroundStyle(.secondary)
+
+          Text(purpose.isEmpty ? (page?.goal ?? "") : purpose).foregroundStyle(.secondary)
           Divider()
           Text("操作步骤").bold()
-          Text(key == "selection" ? "拖动选区内部移动位置，拖动八个控制点改大小。方向键微调，按住 ⇧ 每次移动 10 点。右键可重新框选。" : row[1])
+          Text(key == "region.6" ? "拖动选区内部移动位置，拖动八个控制点改大小。方向键微调，按住 ⇧ 每次移动 10 点。右键可重新框选。" : row[1])
+          if let page { Text(page.escapeHelp).font(.caption).foregroundStyle(.secondary) }
           Text("实现逻辑与限制").bold()
-          Text(key == "selection" ? "工具栏随选区定位，底部空间不足时会自动避让。按 D 可输入精确像素尺寸。" : row[2])
-          if key == "mosaic" {
+          Text(key == "region.6" ? "工具栏随选区定位，底部空间不足时会自动避让。按 D 可输入精确像素尺寸。" : row[2])
+          if key == "capture.4" {
             Text("试一试").bold()
             Text("在行程单的邮箱上拖出一个框。点选遮挡，再切换第二排样式或尺寸，观察原框的变化。")
           }
           Divider()
-          DisclosureGroup("变更历史（\(max(1,history.count))）", isExpanded: $expanded) {
+          DisclosureGroup(
+            "变更历史（\(max(1,history.count) + (page?.origin.isEmpty == false ? 1:0))）",
+            isExpanded: $expanded
+          ) {
             VStack(alignment: .leading, spacing: 9) {
+              if let origin = page?.origin, origin.count == 3 {
+                Text(origin[0]).bold()
+                Text(origin[1])
+                Text(origin[2]).font(.caption).foregroundStyle(.secondary)
+              }
               if history.isEmpty {
-                  Text("当前工作区 · 首次归档").bold()
-                  Text(row[0]+" · "+row[2])
-                  Text("尚未核实更早版本的具体变化。").foregroundStyle(.secondary)
-                }
+                Text("当前工作区 · 首次归档").bold()
+                Text(row[0] + " · " + row[2])
+                Text("尚未核实更早版本的具体变化。").foregroundStyle(.secondary)
+              }
               ForEach(history.indices, id: \.self) { i in
                 let item = history[i]
                 Text(item[0]).bold()
@@ -139,7 +163,8 @@
             }.padding(.top, 8)
           }
           Divider()
-          Text("Sources/SnapPin/"+source+".swift").font(.caption.monospaced()).foregroundStyle(.secondary)
+          Text("Sources/SnapPin/" + source + ".swift").font(.caption.monospaced()).foregroundStyle(
+            .secondary)
           Text("示例环境 · 不读真实历史、不录屏、不联网。输出仅在手册内预览。").font(.caption).foregroundStyle(.secondary)
         }.lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading).padding(17)
       }.id(key).onChange(of: key) { expanded = false }
@@ -149,19 +174,22 @@
   @MainActor
   final class NativeGuide: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = GuideModel()
-    var window: NSWindow!
+    var window: EscapeWindow!
     var canvas: CaptureCanvasView!
     private let sampleRect = CGRect(x: 123, y: 88, width: 734, height: 425)
     private var side: NSView!
     private var info: NSView!
+    lazy var player = GuidePlayer(self)
+    lazy var transport = NSHostingView(rootView: GuideTransport(player: player))
     var stage = NSView()
-    var hosted:NSView?
+    var hosted: NSView?
     var hostedSize = CGSize.zero
-    var demoImage:CGImage!
-    var pinned:PinWindowController?
+    var demoImage: CGImage!
+    var pinned: PinWindowController?
     var previousPages = [String]()
-    var sceneTimer:Timer?
-    var recordAlert:NSAlert?
+    var sceneTimer: Timer?
+    var recordAlert: NSAlert?
+    var exportAccessory: ImageExportAccessory?
     var menuOwner = AppDelegate()
     var preview: NSPanel?
 
@@ -178,7 +206,7 @@
       let size = NSSize(
         width: min(1400, screen.visibleFrame.width - 10),
         height: min(804, screen.visibleFrame.height - 52))
-      window = NSWindow(
+      window = EscapeWindow(
         contentRect: NSRect(origin: .zero, size: size),
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
         defer: false)
@@ -209,18 +237,29 @@
       stage.addSubview(canvas)
       window.delegate = self
       Book.host = self
-      demoImage = image.cropping(to:CGRect(x:246,y:176,width:1468,height:850))!
+      demoImage = image.cropping(to: CGRect(x: 246, y: 176, width: 1468, height: 850))!
+      root.addSubview(transport)
+      player.install()
       setupBook()
       layout()
-      model.activate = { [weak self] in self?.activate($0) }
+
       canvas.guideEvent = { [weak self] in self?.model.show($0) }
       canvas.onComplete = { [weak self] in self?.complete($0) }
       canvas.onQuickOCR = { image in Book.open("ocr", image) }
+      window.onEscape = { [weak self] in self?.handleEscape() }
       window.center()
       window.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
       activate("mosaic")
-      if !CommandLine.arguments.contains("--verify") { showPage("beauty") }
+      if CommandLine.arguments.contains("--tours") {
+        Task {
+          try? await Task.sleep(nanoseconds: 500_000_000)
+          await player.verifyTours()
+        }
+      } else if !CommandLine.arguments.contains("--verify") {
+        showPage("quick")
+        player.start(all: true)
+      }
       if CommandLine.arguments.contains("--verify") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { self.verify() }
       }
@@ -231,7 +270,10 @@
       let right: CGFloat = min(285, max(221, bounds.width * 0.185))
       side.frame = CGRect(x: 0, y: 0, width: left, height: bounds.height)
       info.frame = CGRect(x: bounds.width - right, y: 0, width: right, height: bounds.height)
-      stage.frame = CGRect(x: left, y: 0, width: bounds.width - left - right, height: bounds.height)
+      transport.frame = CGRect(
+        x: left, y: bounds.height - 44, width: bounds.width - left - right, height: 44)
+      stage.frame = CGRect(
+        x: left, y: 0, width: bounds.width - left - right, height: bounds.height - 44)
       stage.wantsLayer = true
       stage.layer?.backgroundColor = NSColor(calibratedWhite: 0.12, alpha: 1).cgColor
       layoutHosted()
@@ -243,7 +285,9 @@
       canvas.bounds = CGRect(x: 0, y: 0, width: 980, height: 720)
     }
     func windowDidResize(_ notification: Notification) { layout() }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+      !CommandLine.arguments.contains("--verify")
+    }
     func activate(_ key: String) {
       window.makeFirstResponder(canvas)
       if let tool = AnnotationTool(rawValue: key) {
@@ -277,22 +321,29 @@
       let key: String
       switch action {
       case .cancel:
-        activate("region")
+        exitPage()
         return
       case .copyColor(let value):
         model.show("color")
         model.note = value
         return
-      case .pin(let image,_):Book.pin(image);return
-      case .copy(let image), .save(let image):
-        switch action {
-        case .save: key = "save"
-        case .pin: key = "pin"
-        default: key = "copy"
+      case .pin(let image, _):
+        model.show("pin")
+        Book.pin(image)
+        return
+      case .save(let image):
+        model.show("save")
+        Book.open("export", image)
+        return
+      case .copy(let image):
+        if player.routing {
+          player.outputImage = image
+          return
         }
+        key = "copy"
         model.show(key)
         let size = CGSize(width: image.width / 2, height: image.height / 2)
-        let panel = NSPanel(
+        let panel = EscapePanel(
           contentRect: NSRect(origin: .zero, size: size),
           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         panel.title = "成图预览  ·  \(image.width) × \(image.height) px  ·  仅在内存中"
@@ -305,14 +356,28 @@
         panel.center()
         panel.makeKeyAndOrderFront(nil)
         return
-      case .ocr(let img): Book.open("ocr",img)
-      case .translate(let img,_): Book.open("translate",img)
-      case .askAI(let img): Book.open("ai",img)
-      case .qrCode(let img): Book.open("qr",img)
-      case .beautify(let img): Book.open("beauty",img)
-      case .scrollCapture: Book.open("scroll")
-      case .recordRegion: Book.open("record")
-      case .selectedRegion:return
+      case .ocr(let img):
+        model.show("ocr")
+        Book.open("ocr", img)
+      case .translate(let img, _):
+        model.show("translate")
+        Book.open("translate", img)
+      case .askAI(let img):
+        model.show("ai")
+        Book.open("ai", img)
+      case .qrCode(let img):
+        model.show("qr")
+        Book.open("qr", img)
+      case .beautify(let img):
+        model.show("beauty")
+        Book.open("beauty", img)
+      case .scrollCapture:
+        model.show("scroll")
+        Book.open("scroll")
+      case .recordRegion:
+        model.show("record")
+        Book.open("record")
+      case .selectedRegion: return
       }
     }
 
@@ -389,6 +454,16 @@
       return rep.cgImage!
     }
 
+    func sendEscape(to target: NSWindow? = nil, repeatKey: Bool = false) {
+      let target = target ?? window!
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
+        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+        isARepeat: repeatKey, keyCode: 53)!
+      target.sendEvent(event)
+    }
+
     private func verify() {
       let root = window.contentView!
       func drag(_ from: CGPoint, _ to: CGPoint) {
@@ -413,14 +488,17 @@
           for sub in v.subviews { if let found = find(sub) { return found } }
           return nil
         }
-        let views = inPopover ? NSApp.windows.filter(\.isVisible).compactMap(\.contentView) : [canvas!]
-        guard let button = views.lazy.compactMap(find).first, let host = button.window?.contentView else {
+        let views =
+          inPopover ? NSApp.windows.filter(\.isVisible).compactMap(\.contentView) : [canvas!]
+        guard let button = views.lazy.compactMap(find).first, let host = button.window?.contentView
+        else {
           fatalError("Missing button: " + title)
         }
         host.layoutSubtreeIfNeeded()
-        let center = button.convert(CGPoint(x:button.bounds.midX,y:button.bounds.midY),to:host)
+        let center = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: host)
         let hit = host.hitTest(center)
-        precondition(hit === button || hit?.isDescendant(of:button) == true, "Unreachable: "+title)
+        precondition(
+          hit === button || hit?.isDescendant(of: button) == true, "Unreachable: " + title)
         button.performClick(nil)
       }
       activate("region")
@@ -442,6 +520,9 @@
       click("猫猫")
       precondition(canvas.guideItems.last?.mosaicStyle == .cat)
       click("更多贴纸")
+      sendEscape()
+      precondition(model.page == "capture" && canvas.guideItems.last?.mosaicStyle == .cat)
+      click("更多贴纸")
       click("草莓", inPopover: true)
       precondition(canvas.guideItems.last?.mosaicStyle == .strawberry)
       click("马赛克尺寸 1 档")
@@ -452,11 +533,15 @@
         to: URL(fileURLWithPath: CommandLine.arguments.last!))
       activate("copy")
       precondition(preview?.isVisible == true)
-      preview?.close()
+      sendEscape(to: preview)
+      precondition(preview?.isVisible == false && window.isVisible)
       activate("size")
       precondition(model.current == "size")
-      canvas.handleEscapeKey()
-      print("PASS size, history, native selection, arrow, frosted and sticker mosaics, sticker picker, resize, undo/redo, output preview")
+      sendEscape()
+      precondition(model.page == "capture" && window.isVisible)
+      print(
+        "PASS size, history, native selection, arrow, frosted and sticker mosaics, sticker picker, resize, undo/redo, output preview"
+      )
       verifyPages(0)
     }
   }

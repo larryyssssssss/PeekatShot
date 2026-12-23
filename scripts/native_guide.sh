@@ -25,7 +25,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - "$app"
-if [[ "${1:-}" == "--verify" ]]; then
+if [[ "${1:-}" == "--tours" ]]; then
+  "$app/Contents/MacOS/PeekatGuide" --tours "$work"
+elif [[ "${1:-}" == "--verify" ]]; then
   "$app/Contents/MacOS/PeekatGuide" --verify "$work/preview.png"
 else
   open -n "$app"
