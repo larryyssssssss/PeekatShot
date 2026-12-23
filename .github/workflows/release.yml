@@ -71,4 +71,4 @@ jobs:
             ### Quick Install
             1. Download **`PeekatShot-${{ steps.meta.outputs.version }}-macOS.dmg`** below and drag **PeekatShot.app** into **Applications**.
             2. Verify the DMG against SHA256SUMS.txt before installing.
-            3. Website & full guide: https://snappin.larrybiu.com
+            3. Website & full guide: https://peekatshot.larrybiu.com
