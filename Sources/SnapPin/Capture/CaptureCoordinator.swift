@@ -147,7 +147,7 @@ final class CaptureCoordinator {
             pb.clearContents()
             pb.setString(colorText, forType: .string)
             SoundFeedback.play(.copy)
-            ToastHUD.shared.show("已复制色值 \(colorText)", symbol: "eyedropper.halffull", accent: .systemCyan)
+            ToastHUD.shared.show(L10n.t("Copied color \(colorText)", zh: "已复制色值 \(colorText)"), symbol: "eyedropper.halffull", accent: .systemCyan)
 
         case .copy(let cgImage):
             Self.copyImageToPasteboard(cgImage)
@@ -158,7 +158,7 @@ final class CaptureCoordinator {
                 let fileURL = recorded.map { HistoryManager.shared.imageURL(for: $0) }
                 QuickAccessOverlayController.shared.present(cgImage: cgImage, existingFileURL: fileURL)
             } else {
-                ToastHUD.shared.show("已复制到剪贴板（\(cgImage.width) × \(cgImage.height)）")
+                ToastHUD.shared.show(L10n.t("Copied image (\(cgImage.width) × \(cgImage.height))", zh: "已复制到剪贴板（\(cgImage.width) × \(cgImage.height)）"))
             }
 
         case .pin(let cgImage, let globalFrame):
@@ -197,7 +197,7 @@ final class CaptureCoordinator {
 
         case .ocr(let cgImage):
             let recorded = HistoryManager.shared.record(cgImage: cgImage, source: .ocr)
-            ToastHUD.shared.show("正在离线识别文字...", symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.5)
+            ToastHUD.shared.show(L10n.t("Recognizing text offline…", zh: "正在离线识别文字..."), symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.5)
             Task {
                 do {
                     let result = try await OCRService.recognizeText(in: cgImage, accurate: true)
@@ -231,13 +231,13 @@ final class CaptureCoordinator {
                 let pasteboard = NSPasteboard.general
                 guard !result.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                       pasteboard.changeCount == original else {
-                    ToastHUD.shared.show("无文字或剪贴板已更新，保留原内容")
+                    ToastHUD.shared.show(L10n.t("Clipboard unchanged because no text was found or new content was copied", zh: "无文字或剪贴板已更新，保留原内容"))
                     OCRResultWindowController.shared.present(cgImage: image, result: result, historyItemID: nil)
                     return
                 }
                 pasteboard.clearContents()
                 pasteboard.setString(result.fullText, forType: .string)
-                ToastHUD.shared.show("文字已复制")
+                ToastHUD.shared.show(L10n.t("Copied text", zh: "文字已复制"))
             } catch {
                 ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle")
             }
@@ -266,7 +266,7 @@ final class CaptureCoordinator {
         let defaultName = "SnapPin_\(formatter.string(from: Date())).\(format.fileExtension)"
 
         let panel = NSSavePanel()
-        panel.title = "保存截图"
+        panel.title = L10n.t("Save Screenshot", zh: "保存截图")
         panel.nameFieldStringValue = defaultName
         panel.directoryURL = URL(fileURLWithPath: settings.defaultSaveDirectory)
         panel.canCreateDirectories = true
@@ -281,18 +281,18 @@ final class CaptureCoordinator {
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
             if let original, original.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
-                ToastHUD.shared.show("请使用不同的文件名保存副本")
+                ToastHUD.shared.show(L10n.t("Choose a different filename for the copy", zh: "请使用不同的文件名保存副本"))
                 return false
             }
             let ext = url.pathExtension.lowercased()
             let chosenFormat: ImageSaveFormat = (ext == "jpg" || ext == "jpeg") ? .jpeg : (ext == "tif" || ext == "tiff" ? .tiff : format)
             if HistoryManager.writeImage(cgImage: cgImage, to: url, format: chosenFormat, jpegQuality: settings.jpegQuality) {
                 SoundFeedback.play(.save)
-                ToastHUD.shared.show("已保存至 \(url.lastPathComponent)", symbol: "square.and.arrow.down.fill")
+                ToastHUD.shared.show(L10n.t("Saved to \(url.lastPathComponent)", zh: "已保存至 \(url.lastPathComponent)"), symbol: "square.and.arrow.down.fill")
                 return true
             } else {
                 SoundFeedback.play(.error)
-                ToastHUD.shared.show("保存图片失败", symbol: "exclamationmark.triangle.fill", accent: .systemRed)
+                ToastHUD.shared.show(L10n.t("Could not save the image", zh: "保存图片失败"), symbol: "exclamationmark.triangle.fill", accent: .systemRed)
             }
         }
         return false

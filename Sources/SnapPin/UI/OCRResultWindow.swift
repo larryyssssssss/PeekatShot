@@ -27,10 +27,10 @@ final class OCRResultWindowController {
 
         let hosting = NSHostingController(rootView: OCRResultStudioView(viewModel: viewModel).tint(SnapPinTheme.accent))
         let win = NSWindow(contentViewController: hosting)
-        win.title = "SnapPin · 离线 OCR 识字"
+        win.title = L10n.t("PeekatShot · Offline OCR", zh: "SnapPin · 离线 OCR 识字")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 800, height: 500))
-        win.minSize = NSSize(width: 580, height: 360)
+        win.minSize = NSSize(width: 660, height: 360)
         win.isReleasedWhenClosed = false
         SnapPinTheme.configureWindow(win)
         win.level = .floating
@@ -51,9 +51,16 @@ final class OCRResultWindowController {
 @MainActor
 private final class OCRResultViewModel: ObservableObject {
     enum LayoutMode: String, CaseIterable, Identifiable {
-        case smartReflow = "智能分段"
-        case rawLines    = "保留原换行"
+        case smartReflow
+        case rawLines
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .smartReflow: return L10n.t("Smart Reflow", zh: "智能分段")
+            case .rawLines: return L10n.t("Keep Lines", zh: "保留原换行")
+            }
+        }
     }
 
     @Published var text: String = ""
@@ -140,11 +147,11 @@ private final class OCRResultViewModel: ObservableObject {
         guard !findQuery.isEmpty else { return }
         let count = text.components(separatedBy: findQuery).count - 1
         guard count > 0 else {
-            ToastHUD.shared.show("未找到「\(findQuery)」", symbol: "magnifyingglass", accent: .systemOrange)
+            ToastHUD.shared.show(L10n.t("No matches for “\(findQuery)”", zh: "未找到「\(findQuery)」"), symbol: "magnifyingglass", accent: .systemOrange)
             return
         }
         text = text.replacingOccurrences(of: findQuery, with: replaceQuery)
-        ToastHUD.shared.show("已替换 \(count) 处", symbol: "checkmark.circle.fill", accent: .systemGreen)
+        ToastHUD.shared.show(L10n.t("Replaced \(count) matches", zh: "已替换 \(count) 处"), symbol: "checkmark.circle.fill", accent: .systemGreen)
     }
 
     func cleanExtraSpacesAndBlankLines() {
@@ -159,7 +166,7 @@ private final class OCRResultViewModel: ObservableObject {
         pb.clearContents()
         pb.setString(text, forType: .string)
         SoundFeedback.play(.copy)
-        ToastHUD.shared.show("已复制识别文本（\(text.count) 字）")
+        ToastHUD.shared.show(L10n.t("Copied recognized text (\(text.count) characters)", zh: "已复制识别文本（\(text.count) 字）"))
     }
 
     func pinAsTextCard() {
@@ -189,7 +196,7 @@ private struct OCRResultStudioView: View {
                     Image(systemName: "text.viewfinder")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(SnapPinTheme.accent)
-                    Text("\(viewModel.charCount) 字 · \(viewModel.lineCount) 行")
+                    Text(L10n.t("\(viewModel.charCount) chars · \(viewModel.lineCount) lines", zh: "\(viewModel.charCount) 字 · \(viewModel.lineCount) 行"))
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.primary)
                     Text("· \(viewModel.durationMs)ms")
@@ -208,17 +215,17 @@ private struct OCRResultStudioView: View {
                     set: { viewModel.applyLayoutMode($0) }
                 )) {
                     ForEach(OCRResultViewModel.LayoutMode.allCases) { m in
-                        Text(m.rawValue).tag(m)
+                        Text(m.title).tag(m)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 152)
+                .frame(width: 170)
 
                 // 精准 / 快速 切换
                 Picker("", selection: $viewModel.accurateMode) {
-                    Text("精准").tag(true)
-                    Text("快速").tag(false)
+                    Text(L10n.t("Accurate", zh: "精准")).tag(true)
+                    Text(L10n.t("Fast", zh: "快速")).tag(false)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -242,7 +249,7 @@ private struct OCRResultStudioView: View {
                         .background(viewModel.showSourceImage ? SnapPinTheme.accent.opacity(0.15) : SnapPinTheme.subtleFill, in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help(viewModel.showSourceImage ? "隐藏左侧原图对照" : "显示左侧原图对照")
+                .help(viewModel.showSourceImage ? L10n.t("Hide original image", zh: "隐藏左侧原图对照") : L10n.t("Show original image", zh: "显示左侧原图对照"))
 
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
@@ -256,7 +263,7 @@ private struct OCRResultStudioView: View {
                         .background(viewModel.showFindReplace ? SnapPinTheme.accent.opacity(0.15) : SnapPinTheme.subtleFill, in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help("查找与替换")
+                .help(L10n.t("Find and replace", zh: "查找与替换"))
 
                 Button {
                     if speech.isSpeaking {
@@ -272,7 +279,7 @@ private struct OCRResultStudioView: View {
                         .background(SnapPinTheme.subtleFill, in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help("朗读识别文本")
+                .help(L10n.t("Read recognized text aloud", zh: "朗读识别文本"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -283,20 +290,20 @@ private struct OCRResultStudioView: View {
             // 可选内嵌「查找与替换」工具条
             if viewModel.showFindReplace {
                 HStack(spacing: 8) {
-                    TextField("查找文字...", text: $viewModel.findQuery)
+                    TextField(L10n.t("Find text…", zh: "查找文字..."), text: $viewModel.findQuery)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12))
-                    TextField("替换为...", text: $viewModel.replaceQuery)
+                    TextField(L10n.t("Replace with…", zh: "替换为..."), text: $viewModel.replaceQuery)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12))
-                    Button("全部替换") {
+                    Button(L10n.t("Replace All", zh: "全部替换")) {
                         viewModel.replaceAllMatches()
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .disabled(viewModel.findQuery.isEmpty)
 
-                    Button("清多余空行") {
+                    Button(L10n.t("Remove Blank Lines", zh: "清多余空行")) {
                         viewModel.cleanExtraSpacesAndBlankLines()
                     }
                     .buttonStyle(.bordered)
@@ -314,7 +321,7 @@ private struct OCRResultStudioView: View {
                 if viewModel.showSourceImage, let img = viewModel.previewImage {
                     VStack(spacing: 6) {
                         HStack {
-                            Text("原图对照")
+                            Text(L10n.t("Original Image", zh: "原图对照"))
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -349,7 +356,7 @@ private struct OCRResultStudioView: View {
                     if viewModel.isRecognizing {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在重新识别...")
+                            Text(L10n.t("Recognizing text again…", zh: "正在重新识别..."))
                                 .font(.system(size: 12.5, weight: .medium))
                         }
                         .padding(.horizontal, 14)
@@ -367,7 +374,7 @@ private struct OCRResultStudioView: View {
                 Button {
                     viewModel.rerunOCR()
                 } label: {
-                    Label("重识别", systemImage: "arrow.clockwise")
+                    Label(L10n.t("Recognize Again", zh: "重识别"), systemImage: "arrow.clockwise")
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)
@@ -377,7 +384,7 @@ private struct OCRResultStudioView: View {
                 Button {
                     viewModel.openTableExtractor()
                 } label: {
-                    Label("转表格", systemImage: "tablecells")
+                    Label(L10n.t("Convert to Table", zh: "转表格"), systemImage: "tablecells")
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)
@@ -386,7 +393,7 @@ private struct OCRResultStudioView: View {
                 Button {
                     viewModel.openTranslate()
                 } label: {
-                    Label("一键翻译", systemImage: "translate")
+                    Label(L10n.t("Translate", zh: "一键翻译"), systemImage: "translate")
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)
@@ -396,7 +403,7 @@ private struct OCRResultStudioView: View {
                 Button {
                     viewModel.pinAsTextCard()
                 } label: {
-                    Label("贴便签", systemImage: "pin.fill")
+                    Label(L10n.t("Pin Note", zh: "贴便签"), systemImage: "pin.fill")
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)
@@ -408,7 +415,7 @@ private struct OCRResultStudioView: View {
                 Button {
                     viewModel.copyText()
                 } label: {
-                    Label("复制全部", systemImage: "doc.on.doc")
+                    Label(L10n.t("Copy All", zh: "复制全部"), systemImage: "doc.on.doc")
                         .font(.system(size: 12.5, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)

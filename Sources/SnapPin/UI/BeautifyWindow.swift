@@ -25,7 +25,7 @@ final class BeautifyWindowController {
 
         let hosting = NSHostingController(rootView: BeautifyStudioView(viewModel: viewModel).tint(SnapPinTheme.accent))
         let win = NSWindow(contentViewController: hosting)
-        win.title = "SnapPin · 截图美化与水印工作室"
+        win.title = L10n.t("PeekatShot · Screenshot Studio", zh: "SnapPin · 截图美化与水印工作室")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 960, height: 630))
         win.minSize = NSSize(width: 780, height: 520)
@@ -59,7 +59,7 @@ private final class BeautifyViewModel: ObservableObject {
 
     func pickWatermarkImage() {
         let panel = NSOpenPanel()
-        panel.title = "选择水印图片 / Logo（推荐透明底 PNG）"
+        panel.title = L10n.t("Choose a watermark or logo (transparent PNG recommended)", zh: "选择水印图片 / Logo（推荐透明底 PNG）")
         panel.allowedContentTypes = [.png, .jpeg, .webP, .tiff]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -99,7 +99,7 @@ private final class BeautifyViewModel: ObservableObject {
         CaptureCoordinator.copyImageToPasteboard(img)
         HistoryManager.shared.record(cgImage: img, source: .screenshot)
         SoundFeedback.play(.copy)
-        ToastHUD.shared.show("已复制成品图（\(outputDimensions)）")
+        ToastHUD.shared.show(L10n.t("Copied image (\(outputDimensions))", zh: "已复制成品图（\(outputDimensions)）"))
     }
 
     func pinResult() {
@@ -117,19 +117,26 @@ private final class BeautifyViewModel: ObservableObject {
 
 private struct BeautifyStudioView: View {
     enum InspectorTab: String, CaseIterable, Identifiable {
-        case style = "套壳美化"
-        case watermark = "水印防盗"
+        case style
+        case watermark
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .style: return L10n.t("Style", zh: "套壳美化")
+            case .watermark: return L10n.t("Watermark", zh: "水印防盗")
+            }
+        }
     }
 
     @ObservedObject var viewModel: BeautifyViewModel
     @State private var activeTab: InspectorTab = .style
 
     private let watermarkColors: [(String, RGBAColor)] = [
-        ("纯白", RGBAColor(r: 255, g: 255, b: 255)),
-        ("炭黑", RGBAColor(r: 24, g: 26, b: 32)),
-        ("青蓝", RGBAColor(r: 56, g: 189, b: 248)),
-        ("暖金", RGBAColor(r: 250, g: 204, b: 21))
+        (L10n.t("White", zh: "纯白"), RGBAColor(r: 255, g: 255, b: 255)),
+        (L10n.t("Charcoal", zh: "炭黑"), RGBAColor(r: 24, g: 26, b: 32)),
+        (L10n.t("Sky Blue", zh: "青蓝"), RGBAColor(r: 56, g: 189, b: 248)),
+        (L10n.t("Warm Gold", zh: "暖金"), RGBAColor(r: 250, g: 204, b: 21))
     ]
 
     var body: some View {
@@ -158,7 +165,7 @@ private struct BeautifyStudioView: View {
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(.primary)
                             if viewModel.options.watermark.mode != .none {
-                                Text("· 已启用水印")
+                                Text(L10n.t("· Watermark enabled", zh: "· 已启用水印"))
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundStyle(SnapPinTheme.accent)
                             }
@@ -181,7 +188,7 @@ private struct BeautifyStudioView: View {
             VStack(spacing: 0) {
                 Picker("", selection: $activeTab) {
                     ForEach(InspectorTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
+                        Text(tab.title).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -206,7 +213,7 @@ private struct BeautifyStudioView: View {
                     Button {
                         viewModel.pinResult()
                     } label: {
-                        Label("贴图", systemImage: "pin.fill")
+                        Label(L10n.t("Pin Image", zh: "贴图"), systemImage: "pin.fill")
                             .font(.system(size: 12))
                     }
                     .buttonStyle(.bordered)
@@ -215,7 +222,7 @@ private struct BeautifyStudioView: View {
                     Button {
                         viewModel.saveResult()
                     } label: {
-                        Label("保存", systemImage: "square.and.arrow.down")
+                        Label(L10n.t("Save", zh: "保存"), systemImage: "square.and.arrow.down")
                             .font(.system(size: 12))
                     }
                     .buttonStyle(.bordered)
@@ -227,7 +234,7 @@ private struct BeautifyStudioView: View {
                     Button {
                         viewModel.copyResult()
                     } label: {
-                        Label("复制成品", systemImage: "doc.on.doc")
+                        Label(L10n.t("Copy", zh: "复制成品"), systemImage: "doc.on.doc")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -247,7 +254,7 @@ private struct BeautifyStudioView: View {
     private var styleInspector: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("高级质感背景")
+                Text(L10n.t("Background", zh: "高级质感背景"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
@@ -263,7 +270,7 @@ private struct BeautifyStudioView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("外框样式")
+                Text(L10n.t("Frame Style", zh: "外框样式"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                 Picker("", selection: $viewModel.options.frameStyle) {
@@ -275,14 +282,14 @@ private struct BeautifyStudioView: View {
                 .labelsHidden()
 
                 if viewModel.options.frameStyle == .macOSChrome {
-                    TextField("可选：窗口标题栏文字（留空不显示）", text: $viewModel.options.windowTitle)
+                    TextField(L10n.t("Optional window title", zh: "可选：窗口标题栏文字（留空不显示）"), text: $viewModel.options.windowTitle)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12))
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("画布比例")
+                Text(L10n.t("Aspect Ratio", zh: "画布比例"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                 Picker("", selection: $viewModel.options.aspectRatio) {
@@ -294,13 +301,13 @@ private struct BeautifyStudioView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("细节参数")
+                Text(L10n.t("Image Settings", zh: "细节参数"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
 
-                studioSlider(title: "四周留白", value: $viewModel.options.padding, range: 0...140, unit: "pt")
-                studioSlider(title: "截图圆角", value: $viewModel.options.cornerRadius, range: 0...36, unit: "pt")
-                studioSlider(title: "双层阴影", value: $viewModel.options.shadowRadius, range: 0...60, unit: "pt")
+                studioSlider(title: L10n.t("Padding", zh: "四周留白"), value: $viewModel.options.padding, range: 0...140, unit: "pt")
+                studioSlider(title: L10n.t("Corner Radius", zh: "截图圆角"), value: $viewModel.options.cornerRadius, range: 0...36, unit: "pt")
+                studioSlider(title: L10n.t("Shadow Radius", zh: "双层阴影"), value: $viewModel.options.shadowRadius, range: 0...60, unit: "pt")
             }
         }
         .padding(16)
@@ -311,7 +318,7 @@ private struct BeautifyStudioView: View {
     private var watermarkInspector: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("水印类型")
+                Text(L10n.t("Watermark Type", zh: "水印类型"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                 Picker("", selection: $viewModel.options.watermark.mode) {
@@ -325,10 +332,10 @@ private struct BeautifyStudioView: View {
 
             if viewModel.options.watermark.mode == .none {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("支持文字署名与图片 Logo 水印", systemImage: "checkmark.shield")
+                    Label(L10n.t("Add a text or image watermark", zh: "支持文字署名与图片 Logo 水印"), systemImage: "checkmark.shield")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(SnapPinTheme.hudCyan)
-                    Text("可选择「全图斜向平铺」防盗图，或「五方位角落署名」用于发小红书、博客、文档分享。")
+                    Text(L10n.t("Tile your watermark across the image, or position it in a corner or in the center.", zh: "可选择「全图斜向平铺」防盗图，或「五方位角落署名」用于发小红书、博客、文档分享。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -339,16 +346,16 @@ private struct BeautifyStudioView: View {
                 // 文字水印专属配置
                 if viewModel.options.watermark.mode == .text {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("水印文字")
+                        Text(L10n.t("Watermark Text", zh: "水印文字"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary)
-                        TextField("例如：@你的昵称 · 仅供内部参考", text: $viewModel.options.watermark.text)
+                        TextField(L10n.t("For example: @yourname · Internal use only", zh: "例如：@你的昵称 · 仅供内部参考"), text: $viewModel.options.watermark.text)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12.5))
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("文字颜色")
+                        Text(L10n.t("Text Color", zh: "文字颜色"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary)
                         HStack(spacing: 8) {
@@ -375,20 +382,20 @@ private struct BeautifyStudioView: View {
                         }
                     }
 
-                    studioSlider(title: "字号大小", value: $viewModel.options.watermark.fontSize, range: 12...48, unit: "pt")
+                    studioSlider(title: L10n.t("Font Size", zh: "字号大小"), value: $viewModel.options.watermark.fontSize, range: 12...48, unit: "pt")
                 }
 
                 // 图片 Logo 水印专属配置
                 if viewModel.options.watermark.mode == .image {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("水印图片 / Logo")
+                        Text(L10n.t("Watermark Image or Logo", zh: "水印图片 / Logo"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary)
                         HStack(spacing: 8) {
                             Button {
                                 viewModel.pickWatermarkImage()
                             } label: {
-                                Label(viewModel.watermarkImageName.isEmpty ? "选择本地图片..." : "更换图片...", systemImage: "photo.badge.plus")
+                                Label(viewModel.watermarkImageName.isEmpty ? L10n.t("Choose Image…", zh: "选择本地图片...") : L10n.t("Replace Image…", zh: "更换图片..."), systemImage: "photo.badge.plus")
                                     .font(.system(size: 12))
                             }
                             .buttonStyle(.borderedProminent)
@@ -413,7 +420,7 @@ private struct BeautifyStudioView: View {
                     }
 
                     studioSlider(
-                        title: "图片占比",
+                        title: L10n.t("Image Size", zh: "图片占比"),
                         value: Binding(
                             get: { viewModel.options.watermark.imageScale * 100 },
                             set: { viewModel.options.watermark.imageScale = $0 / 100 }
@@ -425,7 +432,7 @@ private struct BeautifyStudioView: View {
 
                 // 公共排布与透明度配置
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("排布位置")
+                    Text(L10n.t("Placement", zh: "排布位置"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.primary)
                     Picker("", selection: $viewModel.options.watermark.layout) {
@@ -437,7 +444,7 @@ private struct BeautifyStudioView: View {
                 }
 
                 studioSlider(
-                    title: "透明度",
+                    title: L10n.t("Opacity", zh: "透明度"),
                     value: Binding(
                         get: { viewModel.options.watermark.opacity * 100 },
                         set: { viewModel.options.watermark.opacity = $0 / 100 }
@@ -447,8 +454,8 @@ private struct BeautifyStudioView: View {
                 )
 
                 if viewModel.options.watermark.layout == .tiled {
-                    studioSlider(title: "平铺间距", value: $viewModel.options.watermark.tileSpacing, range: 80...320, unit: "pt")
-                    studioSlider(title: "倾斜角度", value: $viewModel.options.watermark.angleDegrees, range: -60...60, unit: "°")
+                    studioSlider(title: L10n.t("Tile Spacing", zh: "平铺间距"), value: $viewModel.options.watermark.tileSpacing, range: 80...320, unit: "pt")
+                    studioSlider(title: L10n.t("Rotation", zh: "倾斜角度"), value: $viewModel.options.watermark.angleDegrees, range: -60...60, unit: "°")
                 }
             }
         }

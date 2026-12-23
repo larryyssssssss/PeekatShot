@@ -1,3 +1,4 @@
+import SnapPinCore
 import Foundation
 import AppKit
 
@@ -42,7 +43,7 @@ final class DesktopIconsService: ObservableObject {
         runCommand("/usr/bin/killall", ["Finder"])
         areIconsHidden = hidden
         ToastHUD.shared.show(
-            hidden ? "已隐藏桌面图标（可随时在菜单栏恢复）" : "已恢复显示桌面图标",
+            hidden ? L10n.t("Desktop icons hidden. Restore them from the menu bar.", zh: "已隐藏桌面图标（可随时在菜单栏恢复）") : L10n.t("Desktop icons restored", zh: "已恢复显示桌面图标"),
             symbol: hidden ? "eye.slash.fill" : "eye.fill",
             accent: hidden ? .systemBlue : .systemGreen
         )

@@ -6,45 +6,45 @@
 
 PeekatShot is a native macOS screenshot tool that brings capture, annotation, pinned images, text recognition, translation, and AI questions together in one place. Supports macOS 14 or later and English and Simplified Chinese.
 
-> Captured on a Mac using PeekatShot and sample content. The app is shown in Simplified Chinese.
+> Screenshots show PeekatShot in English on a Mac. The translation example uses a short Chinese source passage.
 
 ## Capture and annotate
 
-![PeekatShot selection overlay and capture toolbar](docs/images/region.webp)
+![PeekatShot selection overlay and capture toolbar](docs/images/en/region.webp)
 
 Select a region, window, or interface element and fine-tune the selection. Add shapes, text, arrows, highlights, and privacy redaction before copying or saving. Reuse the last selection during the current session, or drag the quick preview directly into another app.
 
-![PeekatShot editor with a marked heading, arrow, and redacted sample address](docs/images/annotate.webp)
+![PeekatShot editor with a marked heading, arrow, and redacted sample address](docs/images/en/annotate.webp)
 
 For longer content, capture while scrolling and inspect the joins. Record a selected region as MP4 or GIF when a still image is not enough.
 
 ## Pin what matters
 
-![Pinned image with a blue border and controls for selecting text, translating, and marking it up](docs/images/pin.webp)
+![Pinned image with a blue border and controls for selecting text, translating, and marking it up](docs/images/en/pin.webp)
 
 Keep a screenshot, text note, or color card floating above other windows while you work. Resize, zoom, adjust opacity, rotate, flip, or annotate it again.
 
 ## Read, translate, and ask
 
-![Recognized text from the sample page displayed in the PeekatShot OCR editor](docs/images/ocr.webp)
+![Recognized text from the sample page displayed in the PeekatShot OCR editor](docs/images/en/ocr.webp)
 
 - **OCR:** extract text from an image and review it alongside the original.
 - **Translation:** use Apple on-device translation when supported languages are installed, or configure cloud providers. Look up individual words and hear pronunciation.
 - **AI questions:** send a screenshot and a question to your selected provider, then continue the conversation with context.
 
-<p><img src="docs/images/translate.webp" width="560" alt="English sample text translated into Simplified Chinese using Apple on-device translation"></p>
+<p><img src="docs/images/en/translate.webp" width="560" alt="Chinese sample text translated into English using Apple on-device translation"></p>
 
-<p><img src="docs/images/ask-ai.webp" width="430" alt="AI question window with a capture attached and a prompt to select a model"></p>
+<p><img src="docs/images/en/ask-ai.webp" width="430" alt="AI question window with a capture attached and a prompt to select a model"></p>
 
 Configured cloud translation may send source text to its providers. AI conversations send context and up to three recent images to the selected provider; Google lookup sends text when requested.
 
 ## Review and reuse
 
-![Two separate captures arranged horizontally in the collage editor](docs/images/collage.webp)
+![Two separate captures arranged horizontally in the collage editor](docs/images/en/collage.webp)
 
 Browse recent captures, import images, combine selected screenshots into a collage, and apply frames or watermarks. Optionally keep an editable project for later changes. Privacy redaction can detect potential sensitive information and lets you review or add regions yourself; **check the result before sharing**, as automatic detection can miss content.
 
-![PeekatShot beautification studio with a dark frame applied to the sample capture](docs/images/beautify.webp)
+![PeekatShot beautification studio with a dark frame applied to the sample capture](docs/images/en/beautify.webp)
 
 An optional private mode avoids automatically saving captures to history and keeps AI sessions in memory while enabled. It does not control the clipboard, files you save or drag out, recordings, other apps, or cloud services.
 

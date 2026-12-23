@@ -26,7 +26,7 @@ struct AIChatSettingsTab: View {
                     name: entry.name,
                     baseURL: "",
                     apiKeyURL: nil,
-                    note: "自定义接口",
+                    note: L10n.t("Custom Endpoint", zh: "自定义接口"),
                     supplementalFreeModels: []
                 )
             }
@@ -48,15 +48,15 @@ struct AIChatSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("AI 对话专属模型与思考强度（从「AI 模型库」已配置平台独立选择，与翻译互不影响）") {
+            Section(L10n.t("AI Chat Model and Reasoning", zh: "AI 对话专属模型与思考强度（从「AI 模型库」已配置平台独立选择，与翻译互不影响）")) {
                 if configuredPresets.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("尚未在「AI 模型库」配置任何服务商", systemImage: "exclamationmark.triangle.fill")
+                        Label(L10n.t("No providers configured in AI Models", zh: "尚未在「AI 模型库」配置任何服务商"), systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("请先在「AI 模型库」中为任意平台或自定义中转站填写 API Key，此处会自动复用其连接信息。")
+                        Text(L10n.t("Add a provider or custom endpoint in AI Models to use it here.", zh: "请先在「AI 模型库」中为任意平台或自定义中转站填写 API Key，此处会自动复用其连接信息。"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Button("前往「AI 模型库」配置") {
+                        Button(L10n.t("Open AI Models", zh: "前往「AI 模型库」配置")) {
                             onJumpToProviders()
                         }
                         .buttonStyle(.borderedProminent)
@@ -64,7 +64,7 @@ struct AIChatSettingsTab: View {
                     }
                     .padding(.vertical, 4)
                 } else {
-                    Picker("对话服务商", selection: Binding(
+                    Picker(L10n.t("Chat Provider", zh: "对话服务商"), selection: Binding(
                         get: { selectedProviderID },
                         set: { newID in
                             settings.aiVisionProviderID = newID.isEmpty ? nil : newID
@@ -74,13 +74,13 @@ struct AIChatSettingsTab: View {
                             isListExpanded = false
                         }
                     )) {
-                        Text("请选择服务商").tag("")
+                        Text(L10n.t("Select a Provider", zh: "请选择服务商")).tag("")
                         ForEach(configuredPresets) { preset in
                             Text(preset.name).tag(preset.id)
                         }
                     }
 
-                    Picker("思考强度（Reasoning）", selection: $settings.aiVisionReasoningEffort) {
+                    Picker(L10n.t("Reasoning Effort", zh: "思考强度（Reasoning）"), selection: $settings.aiVisionReasoningEffort) {
                         ForEach(AIReasoningEffort.allCases) { level in
                             Text(level.title).tag(level)
                         }
@@ -88,7 +88,7 @@ struct AIChatSettingsTab: View {
                     .pickerStyle(.segmented)
 
                     HStack(spacing: 8) {
-                        TextField("多模态识图模型 ID（如 gemini-3.1-flash-lite / glm-4v-flash / gpt-4o-mini）", text: $settings.aiVisionModel)
+                        TextField(L10n.t("Vision model ID (e.g. gpt-4o-mini)", zh: "多模态识图模型 ID（如 gemini-3.1-flash-lite / glm-4v-flash / gpt-4o-mini）"), text: $settings.aiVisionModel)
                             .textFieldStyle(.roundedBorder)
                         Button {
                             fetchVisionModels()
@@ -96,7 +96,7 @@ struct AIChatSettingsTab: View {
                             if isFetching {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Label("拉取模型", systemImage: "arrow.triangle.2.circlepath")
+                                Label(L10n.t("Fetch Models", zh: "拉取模型"), systemImage: "arrow.triangle.2.circlepath")
                             }
                         }
                         .disabled(isFetching || selectedProviderID.isEmpty)
@@ -110,7 +110,7 @@ struct AIChatSettingsTab: View {
                                 HStack {
                                     Image(systemName: isListExpanded ? "chevron.down" : "chevron.right")
                                         .font(.caption2.weight(.semibold))
-                                    Text(isListExpanded ? "收起模型列表（共 \(fetchedModels.count) 个）" : "展开选择模型（共 \(fetchedModels.count) 个）")
+                                    Text(isListExpanded ? L10n.t("Hide Models (\(fetchedModels.count))", zh: "收起模型列表（共 \(fetchedModels.count) 个）") : L10n.t("Show Models (\(fetchedModels.count))", zh: "展开选择模型（共 \(fetchedModels.count) 个）"))
                                         .font(.caption.weight(.medium))
                                     Spacer()
                                 }
@@ -122,7 +122,7 @@ struct AIChatSettingsTab: View {
                             .buttonStyle(.plain)
 
                             if isListExpanded {
-                                TextField("搜索模型...", text: $searchText)
+                                TextField(L10n.t("Search models…", zh: "搜索模型..."), text: $searchText)
                                     .textFieldStyle(.roundedBorder)
                                     .font(.caption)
                                 ScrollView {
@@ -163,19 +163,19 @@ struct AIChatSettingsTab: View {
                 }
             }
 
-            Section("置顶浮窗与会话生命周期") {
-                LabeledContent("窗口行为", value: "默认置顶贴图态，3 分钟无操作自动关闭")
-                LabeledContent("会话延续", value: "5 分钟内再次截图提问延续上次会话，超 5 分钟自动开新会话")
+            Section(L10n.t("Window and Conversation Behavior", zh: "置顶浮窗与会话生命周期")) {
+                LabeledContent(L10n.t("Window", zh: "窗口行为"), value: L10n.t("Floats above other windows and closes after 3 minutes of inactivity", zh: "默认置顶贴图态，3 分钟无操作自动关闭"))
+                LabeledContent(L10n.t("Conversation", zh: "会话延续"), value: L10n.t("A screenshot sent within 5 minutes continues the conversation", zh: "5 分钟内再次截图提问延续上次会话，超 5 分钟自动开新会话"))
                 HStack {
-                    Text("已保存 \(sessionStore.sessions.count) 条 AI 识图历史会话")
+                    Text(L10n.t("\(sessionStore.sessions.count) saved conversations", zh: "已保存 \(sessionStore.sessions.count) 条 AI 识图历史会话"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("打开会话清单...") {
+                    Button(L10n.t("Open Chat History…", zh: "打开会话清单...")) {
                         AIChatWindowController.shared.showHistoryList()
                     }
                     if !sessionStore.sessions.isEmpty {
-                        Button("清空历史", role: .destructive) {
+                        Button(L10n.t("Clear History", zh: "清空历史"), role: .destructive) {
                             sessionStore.clearAll()
                         }
                     }
@@ -189,7 +189,7 @@ struct AIChatSettingsTab: View {
         let pid = selectedProviderID
         guard let cfg = settings.providerConfigs[selectedProviderID] else { return }
         isFetching = true
-        fetchStatus = "正在拉取该平台可用模型..."
+        fetchStatus = L10n.t("Fetching available models…", zh: "正在拉取该平台可用模型...")
         Task {
             defer { isFetching = false }
             do {
@@ -202,9 +202,9 @@ struct AIChatSettingsTab: View {
                     if settings.aiVisionModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         settings.aiVisionModel = list[0].id
                     }
-                    fetchStatus = "✅ 拉取成功：共 \(list.count) 个可用模型（请选择支持图片输入的多模态模型）"
+                    fetchStatus = L10n.t("✅ Found \(list.count) models. Choose one that accepts images.", zh: "✅ 拉取成功：共 \(list.count) 个可用模型（请选择支持图片输入的多模态模型）")
                 } else {
-                    fetchStatus = "⚠️ 未拉取到模型，请手动填写模型 ID"
+                    fetchStatus = L10n.t("⚠️ No models returned. Enter a model ID manually.", zh: "⚠️ 未拉取到模型，请手动填写模型 ID")
                 }
             } catch {
                 guard pid == selectedProviderID, settings.providerConfigs[pid] == cfg else { return }

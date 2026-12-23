@@ -24,9 +24,9 @@ enum ScreenCaptureService {
         var errorDescription: String? {
             switch self {
             case .noShareableDisplays:
-                return "未找到可截取的显示器，请检查「屏幕录制」权限设置。"
+                return L10n.t("No display available for capture. Check Screen Recording permission.", zh: "未找到可截取的显示器，请检查「屏幕录制」权限设置。")
             case .captureFailed(let msg):
-                return "截屏失败：\(msg)"
+                return L10n.t("Capture failed. \(msg)", zh: "截屏失败：\(msg)")
             }
         }
     }
@@ -118,7 +118,7 @@ enum ScreenCaptureService {
                 }
             }
             if captures.isEmpty {
-                throw CaptureError.captureFailed("未能获取显示器像素图像")
+                throw CaptureError.captureFailed(L10n.t("Could not retrieve the display image", zh: "未能获取显示器像素图像"))
             }
             return captures
         }

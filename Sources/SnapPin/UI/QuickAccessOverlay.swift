@@ -264,7 +264,7 @@ private final class QuickAccessCardView: NSVisualEffectView {
         thumbContainer.addSubview(dragThumb)
 
         // 左下角微型「已复制」角标
-        let badge = NSTextField(labelWithString: "已复制 · 可拖出")
+        let badge = NSTextField(labelWithString: L10n.t("Copied · Drag to export", zh: "已复制 · 可拖出"))
         badge.font = NSFont.systemFont(ofSize: 9.5, weight: .medium)
         badge.textColor = NSColor.white.withAlphaComponent(0.92)
         badge.wantsLayer = true
@@ -277,7 +277,7 @@ private final class QuickAccessCardView: NSVisualEffectView {
         thumbContainer.addSubview(badge)
 
         // 右上角悬浮关闭圆钮（不占底栏空间）
-        let closeBtn = makeIconPill(symbol: "xmark", tooltip: "关闭", tint: .white, bg: NSColor.black.withAlphaComponent(0.58), size: 20, symbolSize: 9.5, action: onClose)
+        let closeBtn = makeIconPill(symbol: "xmark", tooltip: L10n.t("Close", zh: "关闭"), tint: .white, bg: NSColor.black.withAlphaComponent(0.58), size: 20, symbolSize: 9.5, action: onClose)
         closeBtn.layer?.cornerRadius = 10
         thumbContainer.addSubview(closeBtn)
 
@@ -295,15 +295,15 @@ private final class QuickAccessCardView: NSVisualEffectView {
         ])
 
         // 底部精致图标操作条（5 个高频图标，悬停显示中文说明）
-        let pinBtn = makeIconPill(symbol: "pin.fill", tooltip: "固定到桌面（贴图）", tint: .white, bg: NSColor.systemOrange.withAlphaComponent(0.88), size: 30, symbolSize: 12.5, action: onPin)
-        let annotateBtn = makeIconPill(symbol: "pencil.tip.crop.circle", tooltip: "标注编辑", tint: .white, bg: NSColor.white.withAlphaComponent(0.11), size: 30, symbolSize: 13.5, action: onAnnotate)
-        let translateBtn = makeIconPill(symbol: "translate", tooltip: "极速翻译", tint: .white, bg: SnapPinTheme.accentNS.withAlphaComponent(0.85), size: 30, symbolSize: 12.5, action: onTranslate)
+        let pinBtn = makeIconPill(symbol: "pin.fill", tooltip: L10n.t("Pin on Screen", zh: "固定到桌面（贴图）"), tint: .white, bg: NSColor.systemOrange.withAlphaComponent(0.88), size: 30, symbolSize: 12.5, action: onPin)
+        let annotateBtn = makeIconPill(symbol: "pencil.tip.crop.circle", tooltip: L10n.t("Edit Annotations", zh: "标注编辑"), tint: .white, bg: NSColor.white.withAlphaComponent(0.11), size: 30, symbolSize: 13.5, action: onAnnotate)
+        let translateBtn = makeIconPill(symbol: "translate", tooltip: L10n.t("Translate", zh: "极速翻译"), tint: .white, bg: SnapPinTheme.accentNS.withAlphaComponent(0.85), size: 30, symbolSize: 12.5, action: onTranslate)
         let ocrBtn = ActionButton(frame: .zero, onTap: onOCR)
         ocrBtn.isBordered = false
         ocrBtn.wantsLayer = true
         ocrBtn.layer?.cornerRadius = 7
         ocrBtn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.11).cgColor
-        ocrBtn.toolTip = "OCR 离线识字"
+        ocrBtn.toolTip = L10n.t("Offline OCR", zh: "OCR 离线识字")
         ocrBtn.attributedTitle = NSAttributedString(
             string: "OCR",
             attributes: [
@@ -313,7 +313,7 @@ private final class QuickAccessCardView: NSVisualEffectView {
         )
         ocrBtn.translatesAutoresizingMaskIntoConstraints = false
         ocrBtn.heightAnchor.constraint(equalToConstant: 29).isActive = true
-        let saveBtn = makeIconPill(symbol: "square.and.arrow.down", tooltip: "保存到文件", tint: .white, bg: NSColor.white.withAlphaComponent(0.11), size: 30, symbolSize: 12.5, action: onSave)
+        let saveBtn = makeIconPill(symbol: "square.and.arrow.down", tooltip: L10n.t("Save to File", zh: "保存到文件"), tint: .white, bg: NSColor.white.withAlphaComponent(0.11), size: 30, symbolSize: 12.5, action: onSave)
 
         let actionBar = NSStackView(views: [pinBtn, annotateBtn, translateBtn, ocrBtn, saveBtn])
         actionBar.orientation = .horizontal

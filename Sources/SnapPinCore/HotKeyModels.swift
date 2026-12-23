@@ -11,18 +11,18 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
 
     public var title: String {
         switch self {
-        case .capture:       return "开始截屏"
-        case .pinClipboard:  return "剪贴板贴图"
-        case .toggleAllPins: return "显示/隐藏全部贴图"
+        case .capture:       return L10n.t("Start Capture", zh: "开始截屏")
+        case .pinClipboard:  return L10n.t("Pin from Clipboard", zh: "剪贴板贴图")
+        case .toggleAllPins: return L10n.t("Show or Hide All Pins", zh: "显示/隐藏全部贴图")
         case .recentHistory: return L10n.t("Recent captures", zh: "最近截图")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .capture:       return "冻结屏幕、智能对焦锁定窗口/控件、取色、标注、OCR/翻译、滚动长截图或录屏"
-        case .pinClipboard:  return "将剪贴板中的图片、文本或色值直接贴在屏幕最前"
-        case .toggleAllPins: return "一键隐藏或恢复所有已置顶的贴图浮窗"
+        case .capture:       return L10n.t("Select a window or region, then annotate, sample colors, recognize text, translate, scroll, or record", zh: "冻结屏幕、智能对焦锁定窗口/控件、取色、标注、OCR/翻译、滚动长截图或录屏")
+        case .pinClipboard:  return L10n.t("Pin a clipboard image, text note, or color above other windows", zh: "将剪贴板中的图片、文本或色值直接贴在屏幕最前")
+        case .toggleAllPins: return L10n.t("Hide or restore all pinned windows", zh: "一键隐藏或恢复所有已置顶的贴图浮窗")
         case .recentHistory: return L10n.t("Browse, pin or copy recent captures", zh: "浏览、贴回或复制最近截图")
         }
     }

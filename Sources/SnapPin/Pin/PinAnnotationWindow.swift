@@ -33,9 +33,9 @@ final class PinAnnotationWindowController: NSWindowController, NSWindowDelegate 
             backing: .buffered,
             defer: false
         )
-        panel.title = "贴图二次标注（完成后将直接更新原贴图）"
+        panel.title = L10n.t("Edit Annotations · Changes update the pinned image", zh: "贴图二次标注（完成后将直接更新原贴图）")
         if standalone {
-            panel.title = "编辑副本 · 拖动标注，双击改字，Delete 删除，回车复制 · 按住 ⌥ 可叠画"
+            panel.title = L10n.t("Edit Copy · Drag to move · Double-click to edit text · Delete to remove · Return to copy · Hold ⌥ to draw over", zh: "编辑副本 · 拖动标注，双击改字，Delete 删除，回车复制 · 按住 ⌥ 可叠画")
         }
         panel.level = .floating + 1
         panel.isReleasedWhenClosed = false

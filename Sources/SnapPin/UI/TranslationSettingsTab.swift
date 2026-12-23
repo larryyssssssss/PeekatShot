@@ -12,7 +12,7 @@ struct TranslationSettingsTab: View {
     @ObservedObject var settings: AppSettings
     let onJumpToProviders: () -> Void
 
-    @State private var applePackStatus: String = "检测中..."
+    @State private var applePackStatus: String = L10n.t("Checking…", zh: "检测中...")
     @State private var applePackInstalled: Bool = false
     @State private var slotModelsCache: [UUID: [TranslationService.ModelCandidate]] = [:]
     @State private var expandedSlotID: UUID?
@@ -32,7 +32,7 @@ struct TranslationSettingsTab: View {
                     name: entry.name,
                     baseURL: "",
                     apiKeyURL: nil,
-                    note: "自定义接口",
+                    note: L10n.t("Custom Endpoint", zh: "自定义接口"),
                     supplementalFreeModels: []
                 )
             }
@@ -47,7 +47,7 @@ struct TranslationSettingsTab: View {
                     .font(.system(size: 16))
                     .foregroundStyle(applePackInstalled ? .green : .orange)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Apple 系统本地离线翻译（英 ↔ 简中 · ~80ms · 永久免费）")
+                    Text(L10n.t("Apple On-Device Translation (English ↔ Simplified Chinese)", zh: "Apple 系统本地离线翻译（英 ↔ 简中 · ~80ms · 永久免费）"))
                         .font(.system(size: 12.5, weight: .semibold))
                     Text(applePackStatus)
                         .font(.caption)
@@ -56,14 +56,14 @@ struct TranslationSettingsTab: View {
                 }
                 Spacer()
                 if !applePackInstalled {
-                    Button("下载离线包") {
+                    Button(L10n.t("Download Languages", zh: "下载离线包")) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
                             NSWorkspace.shared.open(url)
                         }
                     }
                     .controlSize(.small)
                 } else {
-                    Text("本地已就绪")
+                    Text(L10n.t("On-Device Ready", zh: "本地已就绪"))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -80,9 +80,9 @@ struct TranslationSettingsTab: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("云端翻译模型顺位（最多 3 个 · 首成功即停 · 全失败回退本地）")
+                        Text(L10n.t("Cloud Translation Priority (Up to 3 Models)", zh: "云端翻译模型顺位（最多 3 个 · 首成功即停 · 全失败回退本地）"))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("从「AI 模型库」已配置的服务商中挑选并单独指定适合翻译的轻量高速模型，支持随时增删与调序。")
+                        Text(L10n.t("Choose and reorder translation models from your configured providers. If they all fail, the on-device translation is kept when available.", zh: "从「AI 模型库」已配置的服务商中挑选并单独指定适合翻译的轻量高速模型，支持随时增删与调序。"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -93,7 +93,7 @@ struct TranslationSettingsTab: View {
                             let nextProvider = configuredPresets.first(where: { !used.contains($0.id) }) ?? configuredPresets[0]
                             settings.addTranslationSlot(providerID: nextProvider.id)
                         } label: {
-                            Label("添加模型 (\(settings.translationSlots.count)/3)", systemImage: "plus")
+                            Label(L10n.t("Add Model (\(settings.translationSlots.count)/3)", zh: "添加模型 (\(settings.translationSlots.count)/3)"), systemImage: "plus")
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -106,12 +106,12 @@ struct TranslationSettingsTab: View {
                         Image(systemName: "cpu")
                             .font(.system(size: 28))
                             .foregroundStyle(.secondary)
-                        Text("尚未在「AI 模型库」配置任何服务商")
+                        Text(L10n.t("No providers configured in AI Models", zh: "尚未在「AI 模型库」配置任何服务商"))
                             .font(.subheadline.weight(.medium))
-                        Text("请先配置至少一个平台（如智谱、Gemini、自定义中转站）的 API Key，再回来挑选翻译模型。")
+                        Text(L10n.t("Configure a provider in AI Models before selecting a translation model.", zh: "请先配置至少一个平台（如智谱、Gemini、自定义中转站）的 API Key，再回来挑选翻译模型。"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Button("前往「AI 模型库」配置") {
+                        Button(L10n.t("Open AI Models", zh: "前往「AI 模型库」配置")) {
                             onJumpToProviders()
                         }
                         .buttonStyle(.borderedProminent)
@@ -120,10 +120,10 @@ struct TranslationSettingsTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if settings.translationSlots.isEmpty {
                     VStack(spacing: 8) {
-                        Text("当前未添加云端翻译模型（仅使用 Apple 本地离线翻译）")
+                        Text(L10n.t("No cloud translation models configured. Only Apple on-device translation is enabled.", zh: "当前未添加云端翻译模型（仅使用 Apple 本地离线翻译）"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        Button("添加第 1 顺位云端翻译模型") {
+                        Button(L10n.t("Add First Cloud Model", zh: "添加第 1 顺位云端翻译模型")) {
                             settings.addTranslationSlot(providerID: configuredPresets[0].id)
                         }
                         .buttonStyle(.bordered)
@@ -182,7 +182,7 @@ struct TranslationSettingsTab: View {
                 .labelsHidden()
                 .frame(width: 185)
 
-                TextField("填写或拉取翻译模型 ID", text: Binding(
+                TextField(L10n.t("Enter or fetch a translation model ID", zh: "填写或拉取翻译模型 ID"), text: Binding(
                     get: { slot.model },
                     set: { settings.updateTranslationSlot(id: slot.id, model: $0) }
                 ))
@@ -199,7 +199,7 @@ struct TranslationSettingsTab: View {
                     }
                 }
                 .controlSize(.small)
-                .help("拉取该服务商可用模型列表")
+                .help(L10n.t("Fetch models from this provider", zh: "拉取该服务商可用模型列表"))
 
                 Button {
                     testSlot(slot)
@@ -207,7 +207,7 @@ struct TranslationSettingsTab: View {
                     if testingSlotID == slot.id {
                         ProgressView().controlSize(.mini)
                     } else {
-                        Text("测试")
+                        Text(L10n.t("Test", zh: "测试"))
                     }
                 }
                 .controlSize(.small)
@@ -220,7 +220,7 @@ struct TranslationSettingsTab: View {
                 }
                 .controlSize(.small)
                 .disabled(index == 0)
-                .help("提高优先顺位")
+                .help(L10n.t("Move up", zh: "提高优先顺位"))
 
                 Button {
                     settings.moveTranslationSlot(id: slot.id, delta: 1)
@@ -229,7 +229,7 @@ struct TranslationSettingsTab: View {
                 }
                 .controlSize(.small)
                 .disabled(index >= settings.translationSlots.count - 1)
-                .help("降低优先顺位")
+                .help(L10n.t("Move down", zh: "降低优先顺位"))
 
                 Button(role: .destructive) {
                     settings.removeTranslationSlot(id: slot.id)
@@ -237,12 +237,12 @@ struct TranslationSettingsTab: View {
                     Image(systemName: "trash")
                 }
                 .controlSize(.small)
-                .help("移出翻译队列")
+                .help(L10n.t("Remove model", zh: "移出翻译队列"))
             }
 
             if expandedSlotID == slot.id && !models.isEmpty {
                 VStack(spacing: 4) {
-                    TextField("搜索模型（如 flash / mini / free）...", text: $slotSearchText)
+                    TextField(L10n.t("Search models (e.g. flash, mini, free)…", zh: "搜索模型（如 flash / mini / free）..."), text: $slotSearchText)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption)
                     ScrollView {
@@ -318,13 +318,13 @@ struct TranslationSettingsTab: View {
         guard var cfg = settings.providerConfigs[slot.providerID] else { return }
         cfg.model = slot.model.trimmingCharacters(in: .whitespacesAndNewlines)
         testingSlotID = slot.id
-        slotStatusMessage[slot.id] = "正在测试..."
+        slotStatusMessage[slot.id] = L10n.t("Testing…", zh: "正在测试...")
         Task {
             defer { if testingSlotID == slot.id { testingSlotID = nil } }
             do {
                 let res = try await TranslationService.translate(text: "Hello world", target: .zhHans, overrideConfig: cfg)
                 guard settings.translationSlots.contains(slot) else { return }
-                slotStatusMessage[slot.id] = "✅ 可用（\(res.durationMs)ms）→ \(res.translatedText)"
+                slotStatusMessage[slot.id] = L10n.t("✅ Available (\(res.durationMs) ms) → \(res.translatedText)", zh: "✅ 可用（\(res.durationMs)ms）→ \(res.translatedText)")
             } catch {
                 guard settings.translationSlots.contains(slot) else { return }
                 slotStatusMessage[slot.id] = "⚠️ \(error.localizedDescription)"
@@ -345,13 +345,13 @@ struct TranslationSettingsTab: View {
                     switch st {
                     case .installed:
                         applePackInstalled = true
-                        applePackStatus = "已安装就绪！若下方配置了云端顺位，将本地 + 云端并发展示。"
+                        applePackStatus = L10n.t("Languages installed. Configured cloud models can return a second result alongside the on-device translation.", zh: "已安装就绪！若下方配置了云端顺位，将本地 + 云端并发展示。")
                     case .supported:
                         applePackInstalled = false
-                        applePackStatus = "尚未下载语言包（系统设置 → 通用 → 语言与地区 → 翻译语言 中下载中/英文）。"
+                        applePackStatus = L10n.t("Download English and Simplified Chinese in System Settings → General → Language & Region → Translation Languages.", zh: "尚未下载语言包（系统设置 → 通用 → 语言与地区 → 翻译语言 中下载中/英文）。")
                     default:
                         applePackInstalled = false
-                        applePackStatus = "当前系统暂不支持离线包，将自动使用下方云端翻译队列。"
+                        applePackStatus = L10n.t("On-device languages are unavailable. Translation uses the configured cloud models.", zh: "当前系统暂不支持离线包，将自动使用下方云端翻译队列。")
                     }
                 }
             }
@@ -359,6 +359,6 @@ struct TranslationSettingsTab: View {
         }
         #endif
         applePackInstalled = false
-        applePackStatus = "当前 macOS 版本将直接使用下方云端翻译队列。"
+        applePackStatus = L10n.t("This version of macOS uses the configured cloud models.", zh: "当前 macOS 版本将直接使用下方云端翻译队列。")
     }
 }

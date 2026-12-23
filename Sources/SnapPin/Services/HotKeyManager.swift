@@ -55,7 +55,7 @@ final class HotKeyManager: ObservableObject {
             if status == noErr, let ref = hotKeyRef {
                 hotKeyRefs[action] = ref
             } else {
-                registrationErrors[action] = "快捷键 \(combo.displayString) 可能已被其他应用占用（错误码 \(status)）"
+                registrationErrors[action] = L10n.t("Shortcut \(combo.displayString) may already be in use (error \(status))", zh: "快捷键 \(combo.displayString) 可能已被其他应用占用（错误码 \(status)）")
             }
         }
     }

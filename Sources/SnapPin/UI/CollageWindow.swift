@@ -37,13 +37,13 @@ final class CollageController: NSObject, ObservableObject, NSWindowDelegate {
         let sizes = entries.map(\.size) + items.map { CGSize(width: $0.pixelWidth, height: $0.pixelHeight) }
         guard canAdd(sizes) else { return }
         let new = items.compactMap { HistoryManager.shared.loadCGImage(for: $0) }
-        guard new.count == items.count else { warning = "部分原图不可用，请重新选择"; return }
+        guard new.count == items.count else { warning = L10n.t("Some original images are unavailable. Select them again.", zh: "部分原图不可用，请重新选择"); return }
         entries += new.map(Entry.init(image:))
     }
 
     private func canAdd(_ sizes: [CGSize]) -> Bool {
         guard sizes.count <= 64, sizes.reduce(0, { $0 + $1.width * $1.height }) <= CGFloat(Collage.pixelLimit) else {
-            warning = "最多 64 张，总像素最多 3200 万。请减少图片。"
+            warning = L10n.t("Use up to 64 images and 32 million pixels total. Remove some images to continue.", zh: "最多 64 张，总像素最多 3200 万。请减少图片。")
             return false
         }
         warning = nil
@@ -86,7 +86,7 @@ final class CollageController: NSObject, ObservableObject, NSWindowDelegate {
             }.value
             rendering = false
             guard window?.isVisible == true, entries.count == images.count else { return }
-            guard let output else { warning = "无法创建拼图，请减少图片或间距"; return }
+            guard let output else { warning = L10n.t("Could not create the collage. Reduce the number of images or the spacing.", zh: "无法创建拼图，请减少图片或间距"); return }
             if images.contains(where: CapturePrivacy.isPrivate) { CapturePrivacy.mark(output) }
             if save { CaptureCoordinator.presentSavePanel(for: output) }
             else {
@@ -108,15 +108,15 @@ private struct CollageView: View {
                     Text(L10n.t("Vertical", zh: "纵向")).tag(false)
                     Text(L10n.t("Horizontal", zh: "横向")).tag(true)
                 }.pickerStyle(.segmented).frame(width: 160)
-                Stepper("间距 \(model.gap) px", value: $model.gap, in: 0...128).fixedSize()
-                Picker("背景", selection: $model.background) {
-                    Text("透明").tag(0)
-                    Text("白色").tag(1)
-                    Text("黑色").tag(2)
-                }.frame(width: 125)
+                Stepper(L10n.t("Spacing \(model.gap) px", zh: "间距 \(model.gap) px"), value: $model.gap, in: 0...128).fixedSize()
+                Picker(L10n.t("Background", zh: "背景"), selection: $model.background) {
+                    Text(L10n.t("Transparent", zh: "透明")).tag(0)
+                    Text(L10n.t("White", zh: "白色")).tag(1)
+                    Text(L10n.t("Black", zh: "黑色")).tag(2)
+                }.fixedSize()
                 Spacer()
-                Button("历史多选") { HistoryWindowController.shared.show() }
-                Button("＋ 继续截图") { model.capture() }
+                Button(L10n.t("Select from History", zh: "历史多选")) { HistoryWindowController.shared.show() }
+                Button(L10n.t("＋ Capture Again", zh: "＋ 继续截图")) { model.capture() }
             }
             HStack {
                 List {
@@ -145,17 +145,17 @@ private struct CollageView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }.padding().background(.quaternary)
                 } else {
-                    Text(model.entries.isEmpty ? "继续截图，或在历史中按 ⌘ / ⇧ 多选并点击「拼图」" : "画布过大，请切换方向、减小间距或移除图片")
+                    Text(model.entries.isEmpty ? L10n.t("Take another screenshot, or select multiple images in History with ⌘ or ⇧ and click Collage.", zh: "继续截图，或在历史中按 ⌘ / ⇧ 多选并点击「拼图」") : L10n.t("The canvas is too large. Change its direction, reduce spacing, or remove images.", zh: "画布过大，请切换方向、减小间距或移除图片"))
                         .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             HStack {
                 if let warning = model.warning { Text(warning).foregroundStyle(.orange) }
-                else if let size = plan?.size { Text("\(model.entries.count) 张 · \(Int(size.width)) × \(Int(size.height)) px") }
+                else if let size = plan?.size { Text(L10n.t("\(model.entries.count) images · \(Int(size.width)) × \(Int(size.height)) px", zh: "\(model.entries.count) 张 · \(Int(size.width)) × \(Int(size.height)) px")) }
                 Spacer()
                 if model.rendering { ProgressView().controlSize(.small) }
-                Button("另存为") { model.export(save: true) }.disabled(plan == nil)
-                Button("复制拼图") { model.export(save: false) }.buttonStyle(.borderedProminent).disabled(plan == nil)
+                Button(L10n.t("Save As", zh: "另存为")) { model.export(save: true) }.disabled(plan == nil)
+                Button(L10n.t("Copy Collage", zh: "复制拼图")) { model.export(save: false) }.buttonStyle(.borderedProminent).disabled(plan == nil)
             }
         }.padding().disabled(model.rendering)
     }

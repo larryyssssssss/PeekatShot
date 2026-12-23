@@ -51,9 +51,9 @@ public enum PinDoubleClickAction: String, CaseIterable, Codable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .close:           return "关闭贴图"
-        case .toggleThumbnail: return "折叠/展开缩略图"
-        case .copyImage:       return "复制贴图到剪贴板"
+        case .close:           return L10n.t("Close Pin", zh: "关闭贴图")
+        case .toggleThumbnail: return L10n.t("Toggle Thumbnail", zh: "折叠/展开缩略图")
+        case .copyImage:       return L10n.t("Copy Pinned Image", zh: "复制贴图到剪贴板")
         }
     }
 }
@@ -82,19 +82,19 @@ public enum AIReasoningEffort: String, CaseIterable, Codable, Identifiable, Send
 
     public var title: String {
         switch self {
-        case .off:    return "关闭（极速）"
-        case .low:    return "低"
-        case .medium: return "中"
-        case .high:   return "高（深度）"
+        case .off:    return L10n.t("Off (Fastest)", zh: "关闭（极速）")
+        case .low:    return L10n.t("Low", zh: "低")
+        case .medium: return L10n.t("Medium", zh: "中")
+        case .high:   return L10n.t("High (Thorough)", zh: "高（深度）")
         }
     }
 
     public var shortTitle: String {
         switch self {
-        case .off:    return "思考:关"
-        case .low:    return "思考:低"
-        case .medium: return "思考:中"
-        case .high:   return "思考:高"
+        case .off:    return L10n.t("Reasoning: Off", zh: "思考:关")
+        case .low:    return L10n.t("Reasoning: Low", zh: "思考:低")
+        case .medium: return L10n.t("Reasoning: Medium", zh: "思考:中")
+        case .high:   return L10n.t("Reasoning: High", zh: "思考:高")
         }
     }
 }
@@ -187,6 +187,10 @@ public final class AppSettings: ObservableObject {
     @Published public var showQuickAccessOverlay: Bool {
         didSet { defaults.set(showQuickAccessOverlay, forKey: keyPrefix + "showQuickAccessOverlay") }
     }
+    @Published public var menuBarIcon: MenuBarIcon {
+        didSet { defaults.set(menuBarIcon.rawValue, forKey: keyPrefix + "menuBarIcon") }
+    }
+
     @Published public var quickAccessCorner: QuickAccessCorner {
         didSet { defaults.set(quickAccessCorner.rawValue, forKey: keyPrefix + "quickAccessCorner") }
     }
@@ -357,6 +361,7 @@ public final class AppSettings: ObservableObject {
         self.pinDoubleClickAction = PinDoubleClickAction(rawValue: defaults.string(forKey: keyPrefix + "pinDoubleClickAction") ?? "") ?? .close
         self.autoCopyOCRResult = defaults.object(forKey: keyPrefix + "autoCopyOCRResult") as? Bool ?? true
         self.showQuickAccessOverlay = defaults.object(forKey: keyPrefix + "showQuickAccessOverlay") as? Bool ?? true
+        self.menuBarIcon = MenuBarIcon(rawValue: defaults.string(forKey: keyPrefix + "menuBarIcon") ?? "") ?? .watch
         self.quickAccessCorner = QuickAccessCorner(rawValue: defaults.string(forKey: keyPrefix + "quickAccessCorner") ?? "") ?? .topLeft
         self.hasConfiguredPrivacyRedaction = defaults.object(forKey: keyPrefix + "hasConfiguredPrivacyRedaction") as? Bool ?? false
         if let rawCats = defaults.stringArray(forKey: keyPrefix + "enabledSensitiveCategories") {
@@ -387,13 +392,13 @@ public final class AppSettings: ObservableObject {
         } catch {
             vaultUnavailable = true
             loaded = [:]
-            credentialWarning = "无法读取服务商配置。已保留原数据，请检查钥匙串权限后重启。"
+            credentialWarning = L10n.t("Could not read provider settings. Check Keychain permissions and restart the app.", zh: "无法读取服务商配置。已保留原数据，请检查钥匙串权限后重启。")
         }
         if let decoded = loaded {
             self.providerConfigs = decoded
             // 若旧版存在单一 "custom" 配置，自动同步到 customProviders 列表以便多自定义统一管理
             if decoded["custom"] != nil && !loadedCustomProviders.contains(where: { $0.id == "custom" }) {
-                loadedCustomProviders.insert(CustomProviderEntry(id: "custom", name: "自定义接口 1"), at: 0)
+                loadedCustomProviders.insert(CustomProviderEntry(id: "custom", name: L10n.t("Custom Endpoint 1", zh: "自定义接口 1")), at: 0)
             }
             self.customProviders = loadedCustomProviders
             let legacyActive = defaults.string(forKey: keyPrefix + "activeCloudProviderID")
@@ -519,7 +524,7 @@ public final class AppSettings: ObservableObject {
         let nextNum = customProviders.count + 1
         let title = (name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
             ? name!.trimmingCharacters(in: .whitespacesAndNewlines)
-            : "自定义接口 \(nextNum)"
+            : L10n.t("Custom Endpoint \(nextNum)", zh: "自定义接口 \(nextNum)")
         let entry = CustomProviderEntry(name: title)
         customProviders.append(entry)
         return entry
@@ -585,7 +590,7 @@ public final class AppSettings: ObservableObject {
             defaults.removeObject(forKey: keyPrefix + "customTranslateAPIKey")
             credentialWarning = nil
         } catch {
-            credentialWarning = "钥匙串保存失败。请检查权限，当前修改可能仅在本次运行有效，旧配置尚未清理。"
+            credentialWarning = L10n.t("Could not save to Keychain. Changes may last only until the app closes. Previous settings are preserved.", zh: "钥匙串保存失败。请检查权限，当前修改可能仅在本次运行有效，旧配置尚未清理。")
         }
     }
 

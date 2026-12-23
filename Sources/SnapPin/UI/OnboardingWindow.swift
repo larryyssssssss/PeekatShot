@@ -69,10 +69,10 @@ private struct OnboardingRootView: View {
 
         var title: String {
             switch self {
-            case .welcome:          return "欢迎"
-            case .permissions:      return "系统权限"
-            case .shortcuts:        return "快捷键"
-            case .translationAndAI: return "翻译与 AI"
+            case .welcome:          return L10n.t("Welcome", zh: "欢迎")
+            case .permissions:      return L10n.t("Permissions", zh: "系统权限")
+            case .shortcuts:        return L10n.t("Shortcuts", zh: "快捷键")
+            case .translationAndAI: return L10n.t("Translation and AI", zh: "翻译与 AI")
             }
         }
     }
@@ -152,14 +152,14 @@ private struct OnboardingRootView: View {
             // 底部导航栏
             HStack {
                 if currentStep != .welcome {
-                    Button("上一步") {
+                    Button(L10n.t("Back", zh: "上一步")) {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             currentStep = Step(rawValue: currentStep.rawValue - 1) ?? .welcome
                         }
                     }
                     .buttonStyle(.bordered)
                 } else {
-                    Button("稍后再说") {
+                    Button(L10n.t("Later", zh: "稍后再说")) {
                         onFinish()
                     }
                     .buttonStyle(.plain)
@@ -170,19 +170,19 @@ private struct OnboardingRootView: View {
                 Spacer()
 
                 if currentStep != .translationAndAI {
-                    Button("下一步") {
+                    Button(L10n.t("Continue", zh: "下一步")) {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             currentStep = Step(rawValue: currentStep.rawValue + 1) ?? .translationAndAI
                         }
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
-                    Button("去配置 AI 模型库") {
+                    Button(L10n.t("Open AI Models", zh: "去配置 AI 模型库")) {
                         onOpenProviderSettings()
                     }
                     .buttonStyle(.bordered)
 
-                    Button("完成并开始使用") {
+                    Button(L10n.t("Finish Setup", zh: "完成并开始使用")) {
                         onFinish()
                     }
                     .buttonStyle(.borderedProminent)
@@ -220,10 +220,10 @@ private struct OnboardingRootView: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                featureCard(icon: "viewfinder", title: "智能截屏与贴图", desc: "控件级吸附、荧光笔对齐、可复核的隐私打码")
-                featureCard(icon: "text.viewfinder", title: "离线 OCR 与表格", desc: "Apple Vision 本地识字、智能分段、一键转 Excel/MD")
-                featureCard(icon: "translate", title: "双引擎极速翻译", desc: "Apple 本地离线 + 3 槽云端容灾、划词查意与朗读")
-                featureCard(icon: "sparkles", title: "向 AI 提问", desc: "纯文字自动直发省流、置顶贴图浮窗、本地会话清单")
+                featureCard(icon: "viewfinder", title: L10n.t("Smart Capture and Pinning", zh: "智能截屏与贴图"), desc: L10n.t("Snap to controls, highlight text, and review privacy redactions", zh: "控件级吸附、荧光笔对齐、可复核的隐私打码"))
+                featureCard(icon: "text.viewfinder", title: L10n.t("Offline OCR and Tables", zh: "离线 OCR 与表格"), desc: L10n.t("Recognize text with Apple Vision and export tables to Excel or Markdown", zh: "Apple Vision 本地识字、智能分段、一键转 Excel/MD"))
+                featureCard(icon: "translate", title: L10n.t("On-Device and Cloud Translation", zh: "双引擎极速翻译"), desc: L10n.t("Use Apple on-device translation, up to three cloud models, and word lookup", zh: "Apple 本地离线 + 3 槽云端容灾、划词查意与朗读"))
+                featureCard(icon: "sparkles", title: L10n.t("Ask AI", zh: "向 AI 提问"), desc: "纯文字自动直发省流、置顶贴图浮窗、本地会话清单")
             }
             .padding(.top, 4)
         }
@@ -256,7 +256,7 @@ private struct OnboardingRootView: View {
                 VStack(spacing: 6) {
                     DraggableAppBundleIconView()
                         .frame(width: 58, height: 58)
-                    Text("按住我拖进系统设置")
+                    Text(L10n.t("Drag into System Settings", zh: "按住我拖进系统设置"))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(SnapPinTheme.accent)
                 }
@@ -270,9 +270,9 @@ private struct OnboardingRootView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("一拖即授权（推荐）")
+                    Text(L10n.t("Grant Permission by Dragging", zh: "一拖即授权（推荐）"))
                         .font(.system(size: 14, weight: .semibold))
-                    Text("点击下方按钮打开系统设置后，直接按住左侧 SnapPin 图标拖入「屏幕录制」或「辅助功能」列表并开启开关即可，无需手动翻找文件夹。")
+                    Text(L10n.t("Open System Settings below, drag the PeekatShot icon into the Screen Recording or Accessibility list, then turn on permission.", zh: "点击下方按钮打开系统设置后，直接按住左侧 SnapPin 图标拖入「屏幕录制」或「辅助功能」列表并开启开关即可，无需手动翻找文件夹。"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -281,10 +281,10 @@ private struct OnboardingRootView: View {
 
             // 1. 屏幕录制
             permissionRow(
-                title: "屏幕录制（必需）",
-                subtitle: "用于高清截屏、滚动长截图、区域录屏与像素取色",
+                title: L10n.t("Screen Recording (Required)", zh: "屏幕录制（必需）"),
+                subtitle: L10n.t("Required for screenshots, scrolling capture, recording, and color picking.", zh: "用于高清截屏、滚动长截图、区域录屏与像素取色"),
                 granted: permissionService.hasScreenRecordingPermission,
-                actionTitle: "打开屏幕录制设置",
+                actionTitle: L10n.t("Open Screen Recording Settings", zh: "打开屏幕录制设置"),
                 action: {
                     permissionService.requestScreenRecordingPermission()
                     permissionService.openScreenRecordingSettings()
@@ -293,10 +293,10 @@ private struct OnboardingRootView: View {
 
             // 2. 辅助功能
             permissionRow(
-                title: "辅助功能（推荐）",
-                subtitle: "用于 UI 控件级精准吸附（Tab 切换）与滚动截图自动向下滚动",
+                title: L10n.t("Accessibility (Recommended)", zh: "辅助功能（推荐）"),
+                subtitle: L10n.t("Enables snapping to interface elements with Tab and automatic scrolling.", zh: "用于 UI 控件级精准吸附（Tab 切换）与滚动截图自动向下滚动"),
                 granted: permissionService.hasAccessibilityPermission,
-                actionTitle: "打开辅助功能设置",
+                actionTitle: L10n.t("Open Accessibility Settings", zh: "打开辅助功能设置"),
                 action: {
                     permissionService.requestAccessibilityPermission()
                     permissionService.openAccessibilitySettings()
@@ -308,7 +308,7 @@ private struct OnboardingRootView: View {
                 Button {
                     permissionService.refresh()
                 } label: {
-                    Label("刷新权限状态", systemImage: "arrow.clockwise")
+                    Label(L10n.t("Refresh Permissions", zh: "刷新权限状态"), systemImage: "arrow.clockwise")
                         .font(.caption)
                 }
                 .buttonStyle(.bordered)
@@ -328,7 +328,7 @@ private struct OnboardingRootView: View {
             }
             Spacer()
             if granted {
-                Text("已授权")
+                Text(L10n.t("Granted", zh: "已授权"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SnapPinTheme.success)
                     .padding(.horizontal, 9)
@@ -350,9 +350,9 @@ private struct OnboardingRootView: View {
     private var shortcutsStep: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("录制你的专属全局快捷键")
+                Text(L10n.t("Set Your Global Shortcuts", zh: "录制你的专属全局快捷键"))
                     .font(.system(size: 15, weight: .semibold))
-                Text("为避免与系统截图或其他截图软件冲突，SnapPin 默认不抢占任何快捷键。点击右侧输入框按下组合键即可绑定（推荐 ⌥A 或 F1）。")
+                Text(L10n.t("Shortcuts start unassigned to avoid conflicts. Click a field and press a key combination such as ⌥A or F1.", zh: "为避免与系统截图或其他截图软件冲突，SnapPin 默认不抢占任何快捷键。点击右侧输入框按下组合键即可绑定（推荐 ⌥A 或 F1）。"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -387,14 +387,14 @@ private struct OnboardingRootView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(SnapPinTheme.success)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("1. 开启 Apple 原生本地离线翻译（需安装语言包）")
+                    Text(L10n.t("1. Set Up Apple On-Device Translation", zh: "1. 开启 Apple 原生本地离线翻译（需安装语言包）"))
                         .font(.system(size: 13, weight: .semibold))
-                    Text("macOS 15+ 内置离线神经翻译引擎。点击右侧按钮前往「系统设置 → 通用 → 语言与地区 → 翻译语言」下载「中文（简体）」与「英文」离线包，即可断网极速翻译。")
+                    Text(L10n.t("On macOS 15 or later, download English and Simplified Chinese in System Settings → General → Language & Region → Translation Languages.", zh: "macOS 15+ 内置离线神经翻译引擎。点击右侧按钮前往「系统设置 → 通用 → 语言与地区 → 翻译语言」下载「中文（简体）」与「英文」离线包，即可断网极速翻译。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("去下载离线包") {
+                Button(L10n.t("Download Languages", zh: "去下载离线包")) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
                         NSWorkspace.shared.open(url)
                     }
@@ -412,9 +412,9 @@ private struct OnboardingRootView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(SnapPinTheme.accent)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("2. 配置 AI 模型库（用于云端精翻 & 截屏向 AI 提问）")
+                    Text(L10n.t("2. Configure Models for Cloud Translation and Ask AI", zh: "2. 配置 AI 模型库（用于云端精翻 & 截屏向 AI 提问）"))
                         .font(.system(size: 13, weight: .semibold))
-                    Text("内置智谱清言（含免费 glm-4-flash）、Google Gemini（含免费 gemini-3.1-flash-lite）、DeepSeek、OpenAI、Claude 及多自定义中转站。密钥保存在本机钥匙串。联网请求会将所需内容和凭据发送至选定的服务商。")
+                    Text(L10n.t("Use a built-in or custom provider. API keys are stored in Keychain. Online requests send the relevant content and credentials to the selected provider.", zh: "内置智谱清言（含免费 glm-4-flash）、Google Gemini（含免费 gemini-3.1-flash-lite）、DeepSeek、OpenAI、Claude 及多自定义中转站。密钥保存在本机钥匙串。联网请求会将所需内容和凭据发送至选定的服务商。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -429,9 +429,9 @@ private struct OnboardingRootView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("3. 隐私打码与复核")
+                    Text(L10n.t("3. Configure and Review Privacy Redaction", zh: "3. 隐私打码与复核"))
                         .font(.system(size: 13, weight: .semibold))
-                    Text("首次在截屏中点击隐私打码（快捷键 X）时会引导勾选打码规则（手机号、姓名、地址、API Key、Base URL、密码等），请预览并检查漏选区域后再分享。")
+                    Text(L10n.t("Choose redaction categories the first time you press X during capture. Check the preview for missed details before sharing.", zh: "首次在截屏中点击隐私打码（快捷键 X）时会引导勾选打码规则（手机号、姓名、地址、API Key、Base URL、密码等），请预览并检查漏选区域后再分享。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

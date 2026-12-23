@@ -34,13 +34,13 @@ struct ShortcutRecorderView: View {
                             Circle()
                                 .fill(Color.red)
                                 .frame(width: 7, height: 7)
-                            Text("请按下快捷键...")
+                            Text(L10n.t("Press a shortcut…", zh: "请按下快捷键..."))
                                 .font(.system(size: 12.5, weight: .medium))
                         } else if let combo = currentCombo {
                             Text(combo.displayString)
                                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         } else {
-                            Text("未设置（点击录制）")
+                            Text(L10n.t("Unassigned · Click to record", zh: "未设置（点击录制）"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         }
@@ -67,7 +67,7 @@ struct ShortcutRecorderView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("清除该快捷键")
+                    .help(L10n.t("Clear this shortcut", zh: "清除该快捷键"))
                 }
             }
 
@@ -109,7 +109,7 @@ struct ShortcutRecorderView: View {
 
             let combo = KeyCombo(keyCode: keyCode, carbonModifiers: mods)
             guard combo.isValidGlobalShortcut else {
-                hintMessage = "普通按键请搭配 ⌘ / ⌥ / ⌃ / ⇧，或单按 F1-F19"
+                hintMessage = L10n.t("Use ⌘, ⌥, ⌃, or ⇧ with a key, or press F1–F19.", zh: "普通按键请搭配 ⌘ / ⌥ / ⌃ / ⇧，或单按 F1-F19")
                 return nil
             }
 

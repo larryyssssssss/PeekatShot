@@ -190,7 +190,7 @@ final class AIChatViewModel: ObservableObject {
     }
 
     var currentModelBadge: String {
-        AppSettings.shared.resolvedAIVisionConfig?.model ?? "未配置 AI 模型"
+        AppSettings.shared.resolvedAIVisionConfig?.model ?? L10n.t("No Model", zh: "未配置 AI 模型")
     }
 
     func prepareWithNewCapture(cgImage: CGImage) {
@@ -203,13 +203,13 @@ final class AIChatViewModel: ObservableObject {
         pendingAttachmentImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         draftPrompt = ""
         errorMessage = nil
-        sessionNotice = hadRecent ? "5 分钟内延续上次会话" : "已开启新会话"
+        sessionNotice = hadRecent ? L10n.t("Chat resumed", zh: "5 分钟内延续上次会话") : L10n.t("New chat", zh: "已开启新会话")
 
         // 智能判定纯文字（代码/TXT/MD）vs 视觉图片：纯文字默认直发文字省流提速，含视觉元素默认发原图，且支持一键切换
         isAnalyzingContent = true
         sendAsTextOnly = false
         extractedPureText = ""
-        contentAnalysisHint = "正在智能判定纯文字 / 视觉内容..."
+        contentAnalysisHint = L10n.t("Checking for text and visual content…", zh: "正在智能判定纯文字 / 视觉内容...")
 
         analysisTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
@@ -236,7 +236,7 @@ final class AIChatViewModel: ObservableObject {
         let s = store.createNewSession(modelName: modelName)
         activeSessionID = s.id
         errorMessage = nil
-        sessionNotice = "已开启新会话"
+        sessionNotice = L10n.t("New chat", zh: "已开启新会话")
     }
 
     func selectSession(_ id: UUID) {
@@ -282,12 +282,12 @@ final class AIChatViewModel: ObservableObject {
         let userDisplayText: String
         if shouldSendTextOnly {
             if trimmed.isEmpty {
-                userDisplayText = "请解读以下从截图中提取的文本/代码内容，提炼重点并给出清晰建议：\n\n\(capturedPureText)"
+                userDisplayText = L10n.t("Explain the text or code extracted from this screenshot, summarize the key points, and suggest next steps.\n\n\(capturedPureText)", zh: "请解读以下从截图中提取的文本/代码内容，提炼重点并给出清晰建议：\n\n\(capturedPureText)")
             } else {
-                userDisplayText = "\(trimmed)\n\n---\n【截图提取文本】\n\(capturedPureText)"
+                userDisplayText = L10n.t("\(trimmed)\n\n---\n[Text extracted from screenshot]\n\(capturedPureText)", zh: "\(trimmed)\n\n---\n【截图提取文本】\n\(capturedPureText)")
             }
         } else {
-            userDisplayText = trimmed.isEmpty ? "（直接分析这张截图）" : trimmed
+            userDisplayText = trimmed.isEmpty ? L10n.t("Analyze this screenshot.", zh: "（直接分析这张截图）") : trimmed
         }
         let userMsg = AIChatMessage(role: .user, text: userDisplayText, imageFileName: attachedFileName)
         store.appendMessage(userMsg, to: sessionID)
@@ -340,7 +340,7 @@ private struct AIChatFloatingView: View {
             // 右侧主对话区
             VStack(spacing: 0) {
                 headerBar
-                if store.ephemeral { Text("无痕会话 · 发送后内容仍会交给所选模型").font(.caption) }
+                if store.ephemeral { Text(L10n.t("Private session · Messages are sent to the selected model", zh: "无痕会话 · 发送后内容仍会交给所选模型")).font(.caption) }
                 Divider()
                 messagesArea
                 Divider()
@@ -383,17 +383,17 @@ private struct AIChatFloatingView: View {
                     .background(viewModel.showSidebar ? SnapPinTheme.accent.opacity(0.16) : SnapPinTheme.subtleFill, in: RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("展开/收起历史会话清单")
+            .help(L10n.t("Show or hide chat history", zh: "展开/收起历史会话清单"))
 
             Image(systemName: "sparkles")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(SnapPinTheme.accent)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("向 AI 提问")
+                Text(L10n.t("Ask AI", zh: "向 AI 提问"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.primary)
-                Text(viewModel.sessionNotice.isEmpty ? "置顶贴图 · 3分无操作自动关闭" : "\(viewModel.sessionNotice) · 3分无操作自动关闭")
+                Text(viewModel.sessionNotice.isEmpty ? L10n.t("Closes after 3 min idle", zh: "置顶贴图 · 3分无操作自动关闭") : L10n.t("\(viewModel.sessionNotice) · 3 min idle", zh: "\(viewModel.sessionNotice) · 3分无操作自动关闭"))
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -426,7 +426,7 @@ private struct AIChatFloatingView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("调整 AI 对话思考强度")
+            .help(L10n.t("Set AI reasoning effort", zh: "调整 AI 对话思考强度"))
 
             // 当前 AI 识图模型切换入口
             Button(action: onOpenModelSettings) {
@@ -444,7 +444,7 @@ private struct AIChatFloatingView: View {
                 .background(SnapPinTheme.subtleFill, in: Capsule())
             }
             .buttonStyle(.plain)
-            .help("点击配置 AI 提问专用平台与多模态模型")
+            .help(L10n.t("Choose a provider and vision model", zh: "点击配置 AI 提问专用平台与多模态模型"))
 
             Button {
                 onUserActivity()
@@ -457,7 +457,7 @@ private struct AIChatFloatingView: View {
                     .background(SnapPinTheme.subtleFill, in: RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("开启新会话")
+            .help(L10n.t("Start a new conversation", zh: "开启新会话"))
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -467,7 +467,7 @@ private struct AIChatFloatingView: View {
                     .background(SnapPinTheme.subtleFill, in: Circle())
             }
             .buttonStyle(.plain)
-            .help("关闭 (Esc)")
+            .help(L10n.t("Close (Esc)", zh: "关闭 (Esc)"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -479,7 +479,7 @@ private struct AIChatFloatingView: View {
     private var sidebarView: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("历史会话 (\(store.sessions.count))")
+                Text(L10n.t("History (\(store.sessions.count))", zh: "历史会话 (\(store.sessions.count))"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -492,7 +492,7 @@ private struct AIChatFloatingView: View {
                         .foregroundStyle(SnapPinTheme.accent)
                 }
                 .buttonStyle(.plain)
-                .help("新建会话")
+                .help(L10n.t("New Conversation", zh: "新建会话"))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
@@ -501,7 +501,7 @@ private struct AIChatFloatingView: View {
 
             if store.sessions.isEmpty {
                 Spacer()
-                Text("暂无历史会话")
+                Text(L10n.t("No conversations yet", zh: "暂无历史会话"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -516,13 +516,13 @@ private struct AIChatFloatingView: View {
                                     viewModel.selectSession(session.id)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(session.title)
+                                        Text(session.displayTitle)
                                             .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
                                             .foregroundStyle(isSelected ? .primary : .secondary)
                                             .lineLimit(1)
                                         HStack(spacing: 4) {
                                             Text(Self.relativeTime(session.lastActiveAt))
-                                            Text("· \(session.messages.count) 条")
+                                            Text(L10n.t("· \(session.messages.count) messages", zh: "· \(session.messages.count) 条"))
                                         }
                                         .font(.system(size: 9.5))
                                         .foregroundStyle(.tertiary)
@@ -544,7 +544,7 @@ private struct AIChatFloatingView: View {
                                         .foregroundStyle(.tertiary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("删除此会话")
+                                .help(L10n.t("Delete this conversation", zh: "删除此会话"))
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
@@ -573,17 +573,17 @@ private struct AIChatFloatingView: View {
                             Image(systemName: "cpu.fill")
                                 .font(.system(size: 30))
                                 .foregroundStyle(SnapPinTheme.accent)
-                            Text("首次使用「向 AI 提问」需先配置模型")
+                            Text(L10n.t("Choose a model to use Ask AI", zh: "首次使用「向 AI 提问」需先配置模型"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
-                            Text("请先在「AI 模型库」中填写任意平台（如免费智谱清言、Google Gemini 或自定义中转站）的 API Key，再在「AI 对话」选择具体模型即可开始识图对话。")
+                            Text(L10n.t("Add a provider API key in AI Models, then choose a vision model in AI Chat.", zh: "请先在「AI 模型库」中填写任意平台（如免费智谱清言、Google Gemini 或自定义中转站）的 API Key，再在「AI 对话」选择具体模型即可开始识图对话。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                             Button {
                                 onOpenModelSettings()
                             } label: {
-                                Label("前往配置 AI 模型库", systemImage: "gearshape.fill")
+                                Label(L10n.t("Open AI Models", zh: "前往配置 AI 模型库"), systemImage: "gearshape.fill")
                                     .font(.system(size: 12.5, weight: .semibold))
                             }
                             .buttonStyle(.borderedProminent)
@@ -602,10 +602,10 @@ private struct AIChatFloatingView: View {
                             Image(systemName: "photo.badge.checkmark")
                                 .font(.system(size: 28))
                                 .foregroundStyle(SnapPinTheme.hudCyan.opacity(0.85))
-                            Text("截图已就绪，输入问题或直接按回车即可发送")
+                            Text(L10n.t("Screenshot ready. Type a question or press Return to send it.", zh: "截图已就绪，输入问题或直接按回车即可发送"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(.primary)
-                            Text("5 分钟内再次截图提问将自动延续本会话，超过 5 分钟自动开启新会话")
+                            Text(L10n.t("A screenshot sent within five minutes continues this conversation.", zh: "5 分钟内再次截图提问将自动延续本会话，超过 5 分钟自动开启新会话"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -618,7 +618,7 @@ private struct AIChatFloatingView: View {
                     if viewModel.isSending {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("AI 正在识图思考中...")
+                            Text(L10n.t("Analyzing the screenshot…", zh: "AI 正在识图思考中..."))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         }
@@ -691,9 +691,9 @@ private struct AIChatFloatingView: View {
                                 pb.clearContents()
                                 pb.setString(msg.text, forType: .string)
                                 SoundFeedback.play(.copy)
-                                ToastHUD.shared.show("已复制 AI 回复")
+                                ToastHUD.shared.show(L10n.t("Copied AI reply", zh: "已复制 AI 回复"))
                             } label: {
-                                Label("复制", systemImage: "doc.on.doc")
+                                Label(L10n.t("Copy", zh: "复制"), systemImage: "doc.on.doc")
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
                             }
@@ -703,7 +703,7 @@ private struct AIChatFloatingView: View {
                                 onUserActivity()
                                 PinManager.shared.pinTextCard(msg.text)
                             } label: {
-                                Label("贴便签", systemImage: "pin")
+                                Label(L10n.t("Pin Note", zh: "贴便签"), systemImage: "pin")
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
                             }
@@ -743,21 +743,21 @@ private struct AIChatFloatingView: View {
                         HStack(spacing: 6) {
                             if viewModel.isAnalyzingContent {
                                 ProgressView().controlSize(.mini)
-                                Text("分析画面内容...")
+                                Text(L10n.t("Analyzing image content…", zh: "分析画面内容..."))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             } else if viewModel.sendAsTextOnly && !viewModel.extractedPureText.isEmpty {
-                                Text("📝 纯文字直发（\(viewModel.extractedPureText.count) 字 · 省流极速）")
+                                Text(L10n.t("📝 Text only (\(viewModel.extractedPureText.count) characters)", zh: "📝 纯文字直发（\(viewModel.extractedPureText.count) 字 · 省流极速）"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(SnapPinTheme.success)
                             } else {
-                                Text("🖼️ 原图识图模式")
+                                Text(L10n.t("🖼️ Send original image", zh: "🖼️ 原图识图模式"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(SnapPinTheme.accent)
                             }
 
                             if !viewModel.isAnalyzingContent && !viewModel.extractedPureText.isEmpty {
-                                Button(viewModel.sendAsTextOnly ? "改发原图" : "改发纯文字") {
+                                Button(viewModel.sendAsTextOnly ? L10n.t("Send Image Instead", zh: "改发原图") : L10n.t("Send Text Instead", zh: "改发纯文字")) {
                                     onUserActivity()
                                     viewModel.sendAsTextOnly.toggle()
                                 }
@@ -769,7 +769,7 @@ private struct AIChatFloatingView: View {
                                 .foregroundStyle(.primary)
                             }
                         }
-                        Text(viewModel.contentAnalysisHint.isEmpty ? "输入问题或直接回车发送" : viewModel.contentAnalysisHint)
+                        Text(viewModel.contentAnalysisHint.isEmpty ? L10n.t("Type a question or press Return to send", zh: "输入问题或直接回车发送") : viewModel.contentAnalysisHint)
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -792,8 +792,8 @@ private struct AIChatFloatingView: View {
             HStack(spacing: 8) {
                 TextField(
                     viewModel.pendingAttachmentImage != nil
-                        ? "输入想问的问题（留空直接回车亦可发送）..."
-                        : "继续追问...",
+                        ? L10n.t("Ask about this screenshot…", zh: "输入想问的问题（留空直接回车亦可发送）...")
+                        : L10n.t("Ask a follow-up…", zh: "继续追问..."),
                     text: $viewModel.draftPrompt
                 )
                 .textFieldStyle(.plain)
@@ -819,7 +819,7 @@ private struct AIChatFloatingView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
-                .help("发送 (Enter)")
+                .help(L10n.t("Send (Return)", zh: "发送 (Enter)"))
             }
         }
         .padding(10)
@@ -832,9 +832,9 @@ private struct AIChatFloatingView: View {
 
     private static func relativeTime(_ date: Date) -> String {
         let diff = Int(Date().timeIntervalSince(date))
-        if diff < 60 { return "刚刚" }
-        if diff < 3600 { return "\(diff / 60) 分钟前" }
-        if diff < 86400 { return "\(diff / 3600) 小时前" }
+        if diff < 60 { return L10n.t("Just now", zh: "刚刚") }
+        if diff < 3600 { return L10n.t("\(diff / 60) min ago", zh: "\(diff / 60) 分钟前") }
+        if diff < 86400 { return L10n.t("\(diff / 3600) hr ago", zh: "\(diff / 3600) 小时前") }
         let df = DateFormatter()
         df.dateFormat = "MM-dd HH:mm"
         return df.string(from: date)

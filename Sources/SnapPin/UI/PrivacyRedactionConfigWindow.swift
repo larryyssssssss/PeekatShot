@@ -82,10 +82,10 @@ private struct PrivacyRedactionConfigView: View {
                     .font(.system(size: 18))
                     .foregroundStyle(.yellow)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isFirstTime ? "首次使用 · 配置隐私自动打码规则" : "隐私自动打码规则配置")
+                    Text(isFirstTime ? L10n.t("Set Up Automatic Redaction", zh: "首次使用 · 配置隐私自动打码规则") : L10n.t("Automatic Redaction Settings", zh: "隐私自动打码规则配置"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
-                    Text("勾选需要自动打码的敏感信息，保存后以后点击即可一键生效")
+                    Text(L10n.t("Choose the kinds of information to detect when you use automatic redaction.", zh: "勾选需要自动打码的敏感信息，保存后以后点击即可一键生效"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -107,18 +107,18 @@ private struct PrivacyRedactionConfigView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        Text("自动识别与打码类别")
+                        Text(L10n.t("Detection Categories", zh: "自动识别与打码类别"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary)
                         Spacer()
-                        Button("全选") {
+                        Button(L10n.t("Select All", zh: "全选")) {
                             settings.enabledSensitiveCategories = Set(SensitiveCategory.allCases)
                         }
                         .buttonStyle(.plain)
                         .font(.caption)
                         .foregroundStyle(SnapPinTheme.accent)
                         Text("·").foregroundStyle(.tertiary)
-                        Button("恢复推荐") {
+                        Button(L10n.t("Restore Defaults", zh: "恢复推荐")) {
                             settings.enabledSensitiveCategories = SensitiveCategory.defaultEnabled
                         }
                         .buttonStyle(.plain)
@@ -140,7 +140,7 @@ private struct PrivacyRedactionConfigView: View {
                                     Image(systemName: enabled ? "checkmark.square.fill" : "square")
                                         .font(.system(size: 13))
                                         .foregroundStyle(enabled ? SnapPinTheme.accent : .secondary)
-                                    Text(category.rawValue)
+                                    Text(category.title)
                                         .font(.system(size: 12, weight: enabled ? .medium : .regular))
                                         .foregroundStyle(enabled ? .primary : .secondary)
                                         .lineLimit(1)
@@ -163,10 +163,10 @@ private struct PrivacyRedactionConfigView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("自定义敏感词（可选，逗号或换行分隔）")
+                        Text(L10n.t("Custom terms (optional, separated by commas or new lines)", zh: "自定义敏感词（可选，逗号或换行分隔）"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary)
-                        TextField("例如：内部域名、公司名、项目代号...", text: $settings.customSensitiveKeywords)
+                        TextField(L10n.t("For example: internal domains, company names, project names", zh: "例如：内部域名、公司名、项目代号..."), text: $settings.customSensitiveKeywords)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12.5))
                     }
@@ -178,16 +178,16 @@ private struct PrivacyRedactionConfigView: View {
 
             // 底部按钮
             HStack(spacing: 8) {
-                Text("已启用 \(settings.enabledSensitiveCategories.count) 项规则")
+                Text(L10n.t("\(settings.enabledSensitiveCategories.count) rules enabled", zh: "已启用 \(settings.enabledSensitiveCategories.count) 项规则"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("取消", action: onCancel)
+                Button(L10n.t("Cancel", zh: "取消"), action: onCancel)
                     .buttonStyle(.bordered)
                     .controlSize(.regular)
 
                 Button(action: onSave) {
-                    Text(isFirstTime ? "保存配置并立即打码" : "保存配置")
+                    Text(isFirstTime ? L10n.t("Save and Redact", zh: "保存配置并立即打码") : L10n.t("Save Settings", zh: "保存配置"))
                         .font(.system(size: 12.5, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)

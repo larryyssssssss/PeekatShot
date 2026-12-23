@@ -18,6 +18,22 @@ public enum SensitiveCategory: String, CaseIterable, Codable, Identifiable, Send
 
     public var id: String { rawValue }
 
+    public var title: String {
+        switch self {
+        case .phone: return L10n.t("Phone Numbers", zh: rawValue)
+        case .personName: return L10n.t("Names", zh: rawValue)
+        case .address: return L10n.t("Addresses", zh: rawValue)
+        case .email: return L10n.t("Email Addresses", zh: rawValue)
+        case .apiKey: return L10n.t("AI API Keys and Tokens", zh: rawValue)
+        case .baseURL: return L10n.t("AI Endpoint URLs", zh: rawValue)
+        case .websiteURL: return L10n.t("Website URLs", zh: rawValue)
+        case .password: return L10n.t("Passwords and Secrets", zh: rawValue)
+        case .idOrCard: return L10n.t("IDs, Bank Cards, and License Plates", zh: rawValue)
+        case .ipv4: return L10n.t("IP Addresses", zh: rawValue)
+        case .custom: return L10n.t("Custom Terms", zh: rawValue)
+        }
+    }
+
     /// 首次配置时的推荐默认勾选集（高危隐私全开，普通网址可选）
     public static let defaultEnabled: Set<SensitiveCategory> = [
         .phone, .personName, .address, .email, .apiKey, .baseURL, .password, .idOrCard, .ipv4, .custom

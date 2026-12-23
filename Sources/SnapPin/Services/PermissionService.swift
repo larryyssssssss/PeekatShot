@@ -1,3 +1,4 @@
+import SnapPinCore
 import Foundation
 import AppKit
 import ApplicationServices
@@ -61,10 +62,10 @@ final class PermissionService: ObservableObject {
 
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "需要「屏幕录制」权限"
-        alert.informativeText = "SnapPin 需要系统「屏幕录制」权限来抓取屏幕画面与窗口边界。\n\n请在「系统设置 → 隐私与安全性 → 屏幕录制」中勾选 SnapPin（如刚开启，请重新启动应用生效）。"
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("Screen Recording Permission Required", zh: "需要「屏幕录制」权限")
+        alert.informativeText = L10n.t("PeekatShot needs Screen Recording access to capture pixels and detect window boundaries.\n\nEnable PeekatShot in System Settings → Privacy & Security → Screen Recording, then reopen the app.", zh: "SnapPin 需要系统「屏幕录制」权限来抓取屏幕画面与窗口边界。\n\n请在「系统设置 → 隐私与安全性 → 屏幕录制」中勾选 SnapPin（如刚开启，请重新启动应用生效）。")
+        alert.addButton(withTitle: L10n.t("Open System Settings", zh: "打开系统设置"))
+        alert.addButton(withTitle: L10n.t("Cancel", zh: "取消"))
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             openScreenRecordingSettings()

@@ -104,7 +104,7 @@ final class PinWindowController: NSWindowController {
     func setOpacity(_ value: CGFloat) {
         pinOpacity = min(max(value, 0.15), 1.0)
         window?.alphaValue = pinOpacity
-        pinView.showOverlayBadge("透明度 \(Int((pinOpacity * 100).rounded()))%")
+        pinView.showOverlayBadge(L10n.t("Opacity \(Int((pinOpacity * 100).rounded()))%", zh: "透明度 \(Int((pinOpacity * 100).rounded()))%"))
     }
 
     // MARK: - Transforms (Rotate / Flip)
@@ -121,7 +121,7 @@ final class PinWindowController: NSWindowController {
             let newOrigin = NSPoint(x: old.midX - newSize.width / 2, y: old.midY - newSize.height / 2)
             win.setFrame(NSRect(origin: newOrigin, size: newSize), display: true)
         }
-        pinView.showOverlayBadge("顺时针 90°")
+        pinView.showOverlayBadge(L10n.t("Rotated 90° clockwise", zh: "顺时针 90°"))
     }
 
     func flipHorizontal() {
@@ -130,7 +130,7 @@ final class PinWindowController: NSWindowController {
         cachedOCRBoxes = nil
         setTextSelectionMode(false)
         pinView.updateImage(flipped)
-        pinView.showOverlayBadge("水平翻转")
+        pinView.showOverlayBadge(L10n.t("Flipped horizontally", zh: "水平翻转"))
     }
 
     func flipVertical() {
@@ -139,7 +139,7 @@ final class PinWindowController: NSWindowController {
         cachedOCRBoxes = nil
         setTextSelectionMode(false)
         pinView.updateImage(flipped)
-        pinView.showOverlayBadge("垂直翻转")
+        pinView.showOverlayBadge(L10n.t("Flipped vertically", zh: "垂直翻转"))
     }
 
     // MARK: - Appearance & Modes
@@ -176,7 +176,7 @@ final class PinWindowController: NSWindowController {
         isClickThrough = enabled
         window?.ignoresMouseEvents = enabled
         if enabled {
-            ToastHUD.shared.show("已开启鼠标穿透（可在菜单栏恢复）", symbol: "cursorarrow.rays", accent: .systemBlue, duration: 2.2)
+            ToastHUD.shared.show(L10n.t("Click-through enabled. Restore interaction in the menu bar.", zh: "已开启鼠标穿透（可在菜单栏恢复）"), symbol: "cursorarrow.rays", accent: .systemBlue, duration: 2.2)
         }
     }
 
@@ -200,7 +200,7 @@ final class PinWindowController: NSWindowController {
     func copyImage() {
         CaptureCoordinator.copyImageToPasteboard(currentCGImage)
         SoundFeedback.play(.copy)
-        ToastHUD.shared.show("已复制贴图到剪贴板")
+        ToastHUD.shared.show(L10n.t("Copied pinned image", zh: "已复制贴图到剪贴板"))
     }
 
     func saveImage() {
@@ -209,7 +209,7 @@ final class PinWindowController: NSWindowController {
 
     func runOCR() {
         let img = currentCGImage
-        ToastHUD.shared.show("正在离线识别贴图文字...", symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.4)
+        ToastHUD.shared.show(L10n.t("Recognizing text offline…", zh: "正在离线识别贴图文字..."), symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.4)
         Task {
             do {
                 let result = try await OCRService.recognizeText(in: img, accurate: true)
@@ -237,7 +237,7 @@ final class PinWindowController: NSWindowController {
             self.pinView.updateImage(updated)
             HistoryManager.shared.record(cgImage: updated, source: .pin)
             SoundFeedback.play(.pin)
-            ToastHUD.shared.show("贴图标注已更新")
+            ToastHUD.shared.show(L10n.t("Updated pinned image annotations", zh: "贴图标注已更新"))
             self.annotationEditorController = nil
         }
         annotationEditorController = editor
@@ -282,12 +282,12 @@ final class PinWindowController: NSWindowController {
         window?.isMovableByWindowBackground = false
         if let cached = cachedOCRBoxes {
             pinView.enterTextSelectionMode(boxes: cached)
-            pinView.showOverlayBadge("划词模式：拖选文字 ⌘C 复制，S/Esc 退出")
+            pinView.showOverlayBadge(L10n.t("Select text · ⌘C to copy · S or Esc to exit", zh: "划词模式：拖选文字 ⌘C 复制，S/Esc 退出"))
             return
         }
 
         let img = currentCGImage
-        pinView.showOverlayBadge("正在建立文字图层...")
+        pinView.showOverlayBadge(L10n.t("Preparing text selection…", zh: "正在建立文字图层..."))
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -296,14 +296,14 @@ final class PinWindowController: NSWindowController {
                 guard self.isTextSelectionMode else { return }
                 if boxes.isEmpty {
                     self.setTextSelectionMode(false)
-                    ToastHUD.shared.show("贴图中未检测到可划选的文字", symbol: "text.cursor", accent: .systemOrange)
+                    ToastHUD.shared.show(L10n.t("No selectable text found in this image", zh: "贴图中未检测到可划选的文字"), symbol: "text.cursor", accent: .systemOrange)
                 } else {
                     self.pinView.enterTextSelectionMode(boxes: boxes)
-                    self.pinView.showOverlayBadge("已识别 \(boxes.count) 处文字 · 拖选后 ⌘C 复制")
+                    self.pinView.showOverlayBadge(L10n.t("Found \(boxes.count) text regions · Select text and press ⌘C to copy", zh: "已识别 \(boxes.count) 处文字 · 拖选后 ⌘C 复制"))
                 }
             } catch {
                 self.setTextSelectionMode(false)
-                ToastHUD.shared.show("文字图层构建失败", symbol: "exclamationmark.triangle.fill", accent: .systemRed)
+                ToastHUD.shared.show(L10n.t("Could not prepare text selection", zh: "文字图层构建失败"), symbol: "exclamationmark.triangle.fill", accent: .systemRed)
             }
         }
     }
@@ -311,23 +311,23 @@ final class PinWindowController: NSWindowController {
     func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
         let selectItem = NSMenuItem(
-            title: isTextSelectionMode ? "退出划词模式 (S)" : "划词复制 / 局部翻译 (S)",
+            title: isTextSelectionMode ? L10n.t("Exit Text Selection (S)", zh: "退出划词模式 (S)") : L10n.t("Select Text to Copy or Translate (S)", zh: "划词复制 / 局部翻译 (S)"),
             action: #selector(menuToggleTextSelect),
             keyEquivalent: ""
         )
         selectItem.state = isTextSelectionMode ? .on : .off
         selectItem.target = self
         menu.addItem(selectItem)
-        menu.addItem(withTitle: "原地翻译全图 (F)", action: #selector(menuTranslate), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "二次标注 (E)", action: #selector(menuAnnotate), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "截图美化 (B)", action: #selector(menuBeautify), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Translate Image (F)", zh: "原地翻译全图 (F)"), action: #selector(menuTranslate), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Edit Annotations (E)", zh: "二次标注 (E)"), action: #selector(menuAnnotate), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Screenshot Studio (B)", zh: "截图美化 (B)"), action: #selector(menuBeautify), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
-        menu.addItem(withTitle: "复制图片 (⌘C)", action: #selector(menuCopy), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "OCR 识字 (O)", action: #selector(menuOCR), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "识别为表格 (Excel / Markdown)", action: #selector(menuTable), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "识别二维码 (Q)", action: #selector(menuQRCode), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "另存为... (⌘S)", action: #selector(menuSave), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Copy Image (⌘C)", zh: "复制图片 (⌘C)"), action: #selector(menuCopy), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Recognize Text (O)", zh: "OCR 识字 (O)"), action: #selector(menuOCR), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Recognize Table (Excel / Markdown)", zh: "识别为表格 (Excel / Markdown)"), action: #selector(menuTable), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Scan QR Code (Q)", zh: "识别二维码 (Q)"), action: #selector(menuQRCode), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Save As… (⌘S)", zh: "另存为... (⌘S)"), action: #selector(menuSave), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
         // 全部平铺直出，方便直接看到和使用每一项能力
@@ -338,7 +338,7 @@ final class PinWindowController: NSWindowController {
             item.target = self
             zoomMenu.addItem(item)
         }
-        let zoomItem = NSMenuItem(title: "缩放比例（当前 \(Int((zoomScale * 100).rounded()))%）", action: nil, keyEquivalent: "")
+        let zoomItem = NSMenuItem(title: L10n.t("Zoom (\(Int((zoomScale * 100).rounded()))%)", zh: "缩放比例（当前 \(Int((zoomScale * 100).rounded()))%）"), action: nil, keyEquivalent: "")
         zoomItem.submenu = zoomMenu
         menu.addItem(zoomItem)
 
@@ -349,36 +349,36 @@ final class PinWindowController: NSWindowController {
             item.target = self
             opacityMenu.addItem(item)
         }
-        let opacityItem = NSMenuItem(title: "不透明度（当前 \(Int((pinOpacity * 100).rounded()))%）", action: nil, keyEquivalent: "")
+        let opacityItem = NSMenuItem(title: L10n.t("Opacity (\(Int((pinOpacity * 100).rounded()))%)", zh: "不透明度（当前 \(Int((pinOpacity * 100).rounded()))%）"), action: nil, keyEquivalent: "")
         opacityItem.submenu = opacityMenu
         menu.addItem(opacityItem)
 
         menu.addItem(.separator())
-        menu.addItem(withTitle: "顺时针旋转 90° (R)", action: #selector(menuRotate), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "水平翻转 (H)", action: #selector(menuFlipH), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "垂直翻转 (V)", action: #selector(menuFlipV), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Rotate 90° Clockwise (R)", zh: "顺时针旋转 90° (R)"), action: #selector(menuRotate), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Flip Horizontally (H)", zh: "水平翻转 (H)"), action: #selector(menuFlipH), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Flip Vertically (V)", zh: "垂直翻转 (V)"), action: #selector(menuFlipV), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
-        let thumbItem = NSMenuItem(title: isThumbnailMode ? "展开原始尺寸" : "折叠为缩略图", action: #selector(menuToggleThumb), keyEquivalent: "")
+        let thumbItem = NSMenuItem(title: isThumbnailMode ? L10n.t("Expand to Original Size", zh: "展开原始尺寸") : L10n.t("Collapse to Thumbnail", zh: "折叠为缩略图"), action: #selector(menuToggleThumb), keyEquivalent: "")
         thumbItem.target = self
         menu.addItem(thumbItem)
 
-        let shadowItem = NSMenuItem(title: "显示窗口阴影", action: #selector(menuToggleShadow), keyEquivalent: "")
+        let shadowItem = NSMenuItem(title: L10n.t("Show Window Shadow", zh: "显示窗口阴影"), action: #selector(menuToggleShadow), keyEquivalent: "")
         shadowItem.state = (window?.hasShadow == true) ? .on : .off
         shadowItem.target = self
         menu.addItem(shadowItem)
 
-        let borderItem = NSMenuItem(title: "显示细边框", action: #selector(menuToggleBorder), keyEquivalent: "")
+        let borderItem = NSMenuItem(title: L10n.t("Show Border", zh: "显示细边框"), action: #selector(menuToggleBorder), keyEquivalent: "")
         borderItem.state = hasBorder ? .on : .off
         borderItem.target = self
         menu.addItem(borderItem)
 
-        let ghostItem = NSMenuItem(title: "开启鼠标穿透（可在菜单栏恢复）", action: #selector(menuEnableClickThrough), keyEquivalent: "")
+        let ghostItem = NSMenuItem(title: L10n.t("Enable Click-Through (Restore in Menu Bar)", zh: "开启鼠标穿透（可在菜单栏恢复）"), action: #selector(menuEnableClickThrough), keyEquivalent: "")
         ghostItem.target = self
         menu.addItem(ghostItem)
 
         menu.addItem(.separator())
-        menu.addItem(withTitle: "关闭此贴图 (Esc)", action: #selector(menuClose), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("Close Pin (Esc)", zh: "关闭此贴图 (Esc)"), action: #selector(menuClose), keyEquivalent: "").target = self
         return menu
     }
 
@@ -481,7 +481,7 @@ private final class PinContentView: NSView {
         dragSelectStart = nil
         dragSelectRect = nil
         selectionActionBar.isHidden = true
-        hoverSelectButton?.title = "退出"
+        hoverSelectButton?.title = L10n.t("Exit", zh: "退出")
         hoverSelectButton?.layer?.backgroundColor = NSColor.systemCyan.withAlphaComponent(0.85).cgColor
         NSCursor.iBeam.set()
         needsDisplay = true
@@ -493,7 +493,7 @@ private final class PinContentView: NSView {
         dragSelectStart = nil
         dragSelectRect = nil
         selectionActionBar.isHidden = true
-        hoverSelectButton?.title = "划词"
+        hoverSelectButton?.title = L10n.t("Select Text", zh: "划词")
         hoverSelectButton?.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
         NSCursor.arrow.set()
         needsDisplay = true
@@ -518,7 +518,7 @@ private final class PinContentView: NSView {
         pb.clearContents()
         pb.setString(text, forType: .string)
         SoundFeedback.play(.copy)
-        ToastHUD.shared.show("已复制划选文字（\(text.count) 字）", symbol: "text.cursor", accent: .systemCyan)
+        ToastHUD.shared.show(L10n.t("Copied selection (\(text.count) characters)", zh: "已复制划选文字（\(text.count) 字）"), symbol: "text.cursor", accent: .systemCyan)
         return true
     }
 
@@ -560,9 +560,9 @@ private final class PinContentView: NSView {
         hoverQuickBar.alphaValue = 0
         hoverQuickBar.translatesAutoresizingMaskIntoConstraints = false
 
-        let selectBtn = makePinQuickBtn("划词") { [weak self] in self?.controller?.toggleTextSelectionMode() }
+        let selectBtn = makePinQuickBtn(L10n.t("Select Text", zh: "划词")) { [weak self] in self?.controller?.toggleTextSelectionMode() }
         self.hoverSelectButton = selectBtn
-        let transBtn = makePinQuickBtn("翻译") { [weak self] in
+        let transBtn = makePinQuickBtn(L10n.t("Translate", zh: "翻译")) { [weak self] in
             guard let self else { return }
             if let selText = self.selectedOCRText() {
                 self.controller?.translateSelectedText(selText)
@@ -570,7 +570,7 @@ private final class PinContentView: NSView {
                 self.controller?.translatePin()
             }
         }
-        let editBtn = makePinQuickBtn("标注") { [weak self] in self?.controller?.openAnnotationEditor() }
+        let editBtn = makePinQuickBtn(L10n.t("Annotate", zh: "标注")) { [weak self] in self?.controller?.openAnnotationEditor() }
         hoverQuickBar.addArrangedSubview(selectBtn)
         hoverQuickBar.addArrangedSubview(transBtn)
         hoverQuickBar.addArrangedSubview(editBtn)
@@ -592,12 +592,12 @@ private final class PinContentView: NSView {
         selectionActionBar.layer?.borderColor = NSColor.systemCyan.withAlphaComponent(0.7).cgColor
         selectionActionBar.isHidden = true
 
-        let selCopyBtn = makePinQuickBtn("复制") { [weak self] in
+        let selCopyBtn = makePinQuickBtn(L10n.t("Copy", zh: "复制")) { [weak self] in
             _ = self?.copySelectedOCRTextIfAny()
             self?.selectionActionBar.isHidden = true
         }
         selCopyBtn.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.9).cgColor
-        let selTransBtn = makePinQuickBtn("翻译") { [weak self] in
+        let selTransBtn = makePinQuickBtn(L10n.t("Translate", zh: "翻译")) { [weak self] in
             guard let self, let text = self.selectedOCRText() else { return }
             self.selectionActionBar.isHidden = true
             self.controller?.translateSelectedText(text)
@@ -625,7 +625,7 @@ private final class PinContentView: NSView {
             selectionActionBar.isHidden = true
             return
         }
-        let barW: CGFloat = 124
+        let barW = selectionActionBar.fittingSize.width
         let barH: CGFloat = 28
         var x = unionRect.midX - barW / 2
         x = min(max(x, 6), max(bounds.width - barW - 6, 6))
@@ -649,7 +649,7 @@ private final class PinContentView: NSView {
         btn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
         btn.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            btn.widthAnchor.constraint(equalToConstant: 34),
+            btn.widthAnchor.constraint(equalToConstant: max(34, btn.intrinsicContentSize.width + 8)),
             btn.heightAnchor.constraint(equalToConstant: 20)
         ])
         return btn

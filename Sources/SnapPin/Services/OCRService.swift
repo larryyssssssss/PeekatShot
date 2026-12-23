@@ -16,7 +16,7 @@ enum OCRService {
 
         var errorDescription: String? {
             switch self {
-            case .recognitionFailed(let msg): return "OCR 识别失败：\(msg)"
+            case .recognitionFailed(let msg): return L10n.t("OCR failed. \(msg)", zh: "OCR 识别失败：\(msg)")
             }
         }
     }

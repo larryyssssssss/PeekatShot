@@ -16,7 +16,7 @@ enum ProjectEditor {
     static func clipboard() {
         guard let ns = NSImage(pasteboard: .general),
               let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            ToastHUD.shared.show("剪贴板没有图片")
+            ToastHUD.shared.show(L10n.t("No image on the clipboard", zh: "剪贴板没有图片"))
             return
         }
         show(cg)
@@ -34,7 +34,7 @@ enum ProjectEditor {
     }
 
     static func open(url: URL) {
-        guard let image = decode(url) else { ToastHUD.shared.show("无法读取或图片超过 6400 万像素"); return }
+        guard let image = decode(url) else { ToastHUD.shared.show(L10n.t("The image could not be read or exceeds 64 million pixels", zh: "无法读取或图片超过 6400 万像素")); return }
         show(image, original: url)
     }
 
@@ -45,8 +45,8 @@ enum ProjectEditor {
             show(project.base, items: project.items, original: original)
         } else if let image = manager.loadCGImage(for: item) {
             show(image, original: original)
-            ToastHUD.shared.show("当前为成图，可添加新标注")
-        } else { ToastHUD.shared.show("图片已不可用") }
+            ToastHUD.shared.show(L10n.t("Opened a flattened image. You can add new annotations.", zh: "当前为成图，可添加新标注"))
+        } else { ToastHUD.shared.show(L10n.t("The image is unavailable", zh: "图片已不可用")) }
     }
 
     static func show(_ image: CGImage, items: [AnnotationItem] = [], original: URL? = nil) {
@@ -55,7 +55,7 @@ enum ProjectEditor {
         let controller = PinAnnotationWindowController(cgImage: image, anchorFrame: screen.insetBy(dx: 60, dy: 70), items: items, standalone: true, original: original) { rendered in
             CaptureCoordinator.copyImageToPasteboard(rendered)
             HistoryManager.shared.record(cgImage: rendered, source: .screenshot)
-            ToastHUD.shared.show("编辑副本已复制")
+            ToastHUD.shared.show(L10n.t("Copied the edited image", zh: "编辑副本已复制"))
         }
         NSApp.activate(ignoringOtherApps: true)
         controller.showWindow(nil)

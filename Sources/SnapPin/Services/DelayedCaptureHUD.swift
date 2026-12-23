@@ -1,3 +1,4 @@
+import SnapPinCore
 import Foundation
 import AppKit
 
@@ -31,7 +32,7 @@ final class DelayedCaptureHUD {
             if event.keyCode == 53 { // Esc
                 Task { @MainActor in
                     self?.cancel()
-                    ToastHUD.shared.show("已取消延时截屏", symbol: "xmark.circle", accent: .secondaryLabelColor)
+                    ToastHUD.shared.show(L10n.t("Delayed capture canceled", zh: "已取消延时截屏"), symbol: "xmark.circle", accent: .secondaryLabelColor)
                 }
             }
         }
@@ -84,7 +85,7 @@ final class DelayedCaptureHUD {
         numberLabel.alignment = .center
         self.countLabel = numberLabel
 
-        let hintLabel = NSTextField(labelWithString: "秒后截屏 · Esc 取消")
+        let hintLabel = NSTextField(labelWithString: L10n.t("seconds until capture · Esc to cancel", zh: "秒后截屏 · Esc 取消"))
         hintLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         hintLabel.textColor = NSColor.white.withAlphaComponent(0.9)
 

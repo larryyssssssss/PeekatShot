@@ -17,6 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
         setupHotKeyCallbacks()
 
+        AppSettings.shared.$appLanguage
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.setupMainMenu() }
+            .store(in: &cancellables)
+
         // 首次启动时弹出新手引导向导（含拖拽授权、快捷键录制、翻译与 AI 配置说明）
         OnboardingWindowController.shared.showIfNeeded()
     }
@@ -42,22 +49,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainMenu.addItem(appMenuItem)
 
         let fileMenuItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "文件")
-        fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let fileMenu = NSMenu(title: L10n.t("File", zh: "文件"))
+        fileMenu.addItem(withTitle: L10n.t("Close Window", zh: "关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileMenuItem.submenu = fileMenu
         mainMenu.addItem(fileMenuItem)
 
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        let editMenu = NSMenu(title: L10n.t("Edit", zh: "编辑"))
+        editMenu.addItem(withTitle: L10n.t("Undo", zh: "撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: L10n.t("Redo", zh: "重做"), action: Selector(("redo:")), keyEquivalent: "Z")
         redoItem.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(redoItem)
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: L10n.t("Cut", zh: "剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.t("Copy", zh: "复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.t("Paste", zh: "粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.t("Select All", zh: "全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
@@ -66,84 +73,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Status Bar
 
-    private lazy var peekatStatusIcon: NSImage = makePeekatStatusBarIcon()
-
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = peekatStatusIcon
             button.toolTip = L10n.t("PeekatShot — Capture, Pin, Translate & Ask AI", zh: "PeekatShot — 截屏、贴图、翻译与 AI 助手")
         }
 
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        AppSettings.shared.$menuBarIcon
+            .removeDuplicates()
+            .sink { [weak self] icon in self?.updateStatusIcon(icon) }
+            .store(in: &cancellables)
     }
 
-    /// 绘制 PeekatShot 专属菜单栏单色模板图标（恰到好处的实心探头小猫鼬剪影：比粗大版收瘦一圈、比空心线稿更饱满凝练，约 30% 填充率）
-    private func makePeekatStatusBarIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let img = NSImage(size: size, flipped: false) { _ in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            ctx.setAllowsAntialiasing(true)
-            ctx.setShouldAntialias(true)
-
-            ctx.setFillColor(NSColor.black.cgColor)
-            ctx.setStrokeColor(NSColor.black.cgColor)
-
-            // 1. 干净对称的底部桌面沿横线
-            let ledgeY: CGFloat = 2.5
-            ctx.setLineWidth(1.4)
-            ctx.setLineCap(.round)
-            ctx.move(to: CGPoint(x: 2.2, y: ledgeY))
-            ctx.addLine(to: CGPoint(x: 15.8, y: ledgeY))
-            ctx.strokePath()
-
-            // 2. 在横线之上平切，保证底部齐整不戳穿
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: 0, y: ledgeY + 0.35, width: 18, height: 18 - ledgeY))
-
-            // 贴顶两侧圆润小耳（紧凑可爱，不松散也不招风）
-            ctx.fillEllipse(in: CGRect(x: 3.6, y: 11.1, width: 2.3, height: 2.5))
-            ctx.fillEllipse(in: CGRect(x: 12.1, y: 11.1, width: 2.3, height: 2.5))
-
-            // 收瘦一圈的饱满探头剪影（头宽 ~9.6pt、颈宽 ~6.6pt，凝练耐看）
-            let silhouette = CGMutablePath()
-            silhouette.move(to: CGPoint(x: 5.7, y: ledgeY))
-            silhouette.addCurve(
-                to: CGPoint(x: 4.2, y: 10.4),
-                control1: CGPoint(x: 5.5, y: 5.6),
-                control2: CGPoint(x: 4.1, y: 7.9)
-            )
-            silhouette.addCurve(
-                to: CGPoint(x: 9.0, y: 15.3),
-                control1: CGPoint(x: 4.4, y: 13.5),
-                control2: CGPoint(x: 6.4, y: 15.3)
-            )
-            silhouette.addCurve(
-                to: CGPoint(x: 13.8, y: 10.4),
-                control1: CGPoint(x: 11.6, y: 15.3),
-                control2: CGPoint(x: 13.6, y: 13.5)
-            )
-            silhouette.addCurve(
-                to: CGPoint(x: 12.3, y: ledgeY),
-                control1: CGPoint(x: 13.9, y: 7.9),
-                control2: CGPoint(x: 12.5, y: 5.6)
-            )
-            silhouette.closeSubpath()
-            ctx.addPath(silhouette)
-            ctx.fillPath()
-
-            // 两枚干净灵动的纯镂空圆眼（1.85pt，不加杂乱嘴洞）
-            ctx.setBlendMode(.clear)
-            ctx.fillEllipse(in: CGRect(x: 6.15, y: 9.5, width: 1.85, height: 1.95))
-            ctx.fillEllipse(in: CGRect(x: 10.0, y: 9.5, width: 1.85, height: 1.95))
-
-            ctx.restoreGState()
-            return true
-        }
-        img.isTemplate = true
-        return img
+    private func updateStatusIcon(_ icon: MenuBarIcon) {
+        statusItem.button?.image = icon.image(privateMode: CapturePrivacy.enabled)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -337,13 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func togglePrivacy() {
         CapturePrivacy.enabled.toggle()
         AIChatWindowController.shared.dismiss()
-        if CapturePrivacy.enabled {
-            let privacyImg = NSImage(systemSymbolName: "eye.slash.fill", accessibilityDescription: "PeekatShot Private Mode")
-            privacyImg?.isTemplate = true
-            statusItem.button?.image = privacyImg
-        } else {
-            statusItem.button?.image = peekatStatusIcon
-        }
+        updateStatusIcon(AppSettings.shared.menuBarIcon)
         ToastHUD.shared.show(
             CapturePrivacy.enabled
                 ? L10n.t("Private Mode On · Captures won't be saved to history", zh: "无痕已开启 · 不保存历史，剪贴板与云请求仍有效")

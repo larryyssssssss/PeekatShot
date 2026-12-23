@@ -24,7 +24,7 @@ enum ImageContentAnalyzer {
                 isPureTextLikely: false,
                 extractedText: text,
                 charCount: text.count,
-                reason: "文字较少，优先以原图识图"
+                reason: L10n.t("Little text found. Using the image.", zh: "文字较少，优先以原图识图")
             )
         }
 
@@ -35,8 +35,8 @@ enum ImageContentAnalyzer {
         // 代码编辑器 / 终端 / TXT / MD / 纯文本文章：文字框外背景高度均匀（低边缘密度 + 低彩色占比）
         let isPureText = visualStats.nonTextEdgeRatio < 0.068 && visualStats.nonTextRichColorRatio < 0.14
         let reason = isPureText
-            ? "识别为纯文字/代码画面，已自动切换纯文字直发"
-            : "检测到图表/图片等视觉元素，已自动保持原图识图"
+            ? L10n.t("Detected mostly text or code. Sending text only.", zh: "识别为纯文字/代码画面，已自动切换纯文字直发")
+            : L10n.t("Detected visual content. Using the original image.", zh: "检测到图表/图片等视觉元素，已自动保持原图识图")
 
         return AnalysisResult(
             isPureTextLikely: isPureText,

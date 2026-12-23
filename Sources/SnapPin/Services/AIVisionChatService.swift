@@ -18,7 +18,7 @@ enum AIVisionChatService {
         var errorDescription: String? {
             switch self {
             case .notConfigured:
-                return "尚未配置可用的 AI 服务平台与识图模型，请先在「偏好设置 → AI 提问」选择平台和模型。"
+                return L10n.t("Choose a provider and vision model in Settings → AI Chat.", zh: "尚未配置可用的 AI 服务平台与识图模型，请先在「偏好设置 → AI 提问」选择平台和模型。")
             case .requestFailed(let msg):
                 return msg
             }
@@ -26,7 +26,19 @@ enum AIVisionChatService {
     }
 
     /// 当用户不输入任何文字直接回车时的默认智能提问指令
-    static let defaultBlankPrompt = "请结合这张截图中的核心内容，用简洁清晰的中文提炼重点并给出实用解答或建议。"
+    static var defaultBlankPrompt: String {
+        L10n.t(
+            "Summarize the key points in this screenshot and give practical answers or suggestions.",
+            zh: "请结合这张截图中的核心内容，用简洁清晰的中文提炼重点并给出实用解答或建议。"
+        )
+    }
+
+    private static var systemPrompt: String {
+        L10n.t(
+            "Help the user understand their screenshots. Reply clearly and concisely in English unless the user asks for another language. Preserve code, commands, and technical terms.",
+            zh: "你是高效、精准的桌面截屏 AI 助手。请用简体中文清晰回答用户针对截图提出的问题；重点分点呈现，不废话，保留代码/命令/专业术语原文。"
+        )
+    }
 
     static func sendConversation(
         messages: [AIChatMessage],
@@ -90,13 +102,13 @@ enum AIVisionChatService {
     ) async throws -> String {
         let endpoint = baseURL.hasSuffix("/chat/completions") ? baseURL : "\(baseURL)/chat/completions"
         guard let url = URL(string: endpoint) else {
-            throw ChatError.requestFailed("接口地址无效：\(endpoint)")
+            throw ChatError.requestFailed(L10n.t("Invalid endpoint URL: \(endpoint)", zh: "接口地址无效：\(endpoint)"))
         }
 
         var apiMessages: [[String: Any]] = [
             [
                 "role": "system",
-                "content": "你是高效、精准的桌面截屏 AI 助手。请用简体中文清晰回答用户针对截图提出的问题；重点分点呈现，不废话，保留代码/命令/专业术语原文。"
+                "content": systemPrompt
             ]
         ]
 
@@ -144,7 +156,7 @@ enum AIVisionChatService {
 
         let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
-            throw ChatError.requestFailed("无有效网络响应")
+            throw ChatError.requestFailed(L10n.t("No valid network response", zh: "无有效网络响应"))
         }
         guard (200...299).contains(http.statusCode) else {
             throw ChatError.requestFailed(PrivateRequestSession.httpMessage(http.statusCode))
@@ -155,7 +167,7 @@ enum AIVisionChatService {
               let content = message["content"] as? String,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {
-            throw ChatError.requestFailed("模型返回内容为空，请确认当前所选模型支持图片输入（多模态）。")
+            throw ChatError.requestFailed(L10n.t("The model returned no content. Confirm that it can accept images.", zh: "模型返回内容为空，请确认当前所选模型支持图片输入（多模态）。"))
         }
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -172,7 +184,7 @@ enum AIVisionChatService {
     ) async throws -> String {
         let endpoint = baseURL.hasSuffix("/messages") ? baseURL : "\(baseURL)/messages"
         guard let url = URL(string: endpoint) else {
-            throw ChatError.requestFailed("Claude 接口地址无效")
+            throw ChatError.requestFailed(L10n.t("Invalid Claude endpoint URL", zh: "Claude 接口地址无效"))
         }
 
         var apiMessages: [[String: Any]] = []
@@ -206,14 +218,14 @@ enum AIVisionChatService {
         let body: [String: Any] = [
             "model": model,
             "max_tokens": 2048,
-            "system": "你是高效、精准的桌面截屏 AI 助手。请用简体中文清晰回答用户针对截图提出的问题；重点分点呈现，不废话。",
+            "system": systemPrompt,
             "messages": apiMessages
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
-            throw ChatError.requestFailed("Claude 无有效网络响应")
+            throw ChatError.requestFailed(L10n.t("No valid response from Claude", zh: "Claude 无有效网络响应"))
         }
         guard (200...299).contains(http.statusCode) else {
             throw ChatError.requestFailed(PrivateRequestSession.httpMessage(http.statusCode))
@@ -223,7 +235,7 @@ enum AIVisionChatService {
               let textOut = contents.first?["text"] as? String,
               !textOut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {
-            throw ChatError.requestFailed("Claude 返回内容为空")
+            throw ChatError.requestFailed(L10n.t("Claude returned no content", zh: "Claude 返回内容为空"))
         }
         return textOut.trimmingCharacters(in: .whitespacesAndNewlines)
     }

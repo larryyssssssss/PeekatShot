@@ -23,7 +23,7 @@ final class HistoryWindowController {
 
         let hosting = NSHostingController(rootView: HistoryExplorerView().tint(SnapPinTheme.accent))
         let win = NSWindow(contentViewController: hosting)
-        win.title = "PeekatShot · 截图历史回溯"
+        win.title = L10n.t("PeekatShot · Capture History", zh: "PeekatShot · 截图历史回溯")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 820, height: 540))
         win.minSize = NSSize(width: 640, height: 420)
@@ -68,14 +68,14 @@ private struct HistoryExplorerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("搜索 OCR 识别文字、尺寸或类型...", text: $searchText)
+                    TextField(L10n.t("Find text, dimensions, or capture types…", zh: "搜索 OCR 识别文字、尺寸或类型..."), text: $searchText)
                         .textFieldStyle(.plain)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
 
-                Text("共 \(filteredItems.count) 条")
+                Text(L10n.t("\(filteredItems.count) captures", zh: "共 \(filteredItems.count) 条"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -84,11 +84,11 @@ private struct HistoryExplorerView: View {
                 } label: {
                     Label(L10n.t("Collage", zh: "拼图"), systemImage: "rectangle.on.rectangle")
                 }
-                .help("按住 ⌘ 或 ⇧ 多选，再加入拼图")
+                .help(L10n.t("Select multiple captures with ⌘ or ⇧ to create a collage", zh: "按住 ⌘ 或 ⇧ 多选，再加入拼图"))
                 Button(role: .destructive) {
                     showClearConfirm = true
                 } label: {
-                    Label("清空历史", systemImage: "trash")
+                    Label(L10n.t("Clear History", zh: "清空历史"), systemImage: "trash")
                 }
                 .disabled(manager.items.isEmpty)
             }
@@ -101,10 +101,10 @@ private struct HistoryExplorerView: View {
                     Image(systemName: "photo.on.rectangle.angled")
                         .font(.system(size: 40))
                         .foregroundStyle(.tertiary)
-                    Text(manager.items.isEmpty ? "还没有截图历史" : "没有匹配的历史记录")
+                    Text(manager.items.isEmpty ? L10n.t("No captures in history yet", zh: "还没有截图历史") : L10n.t("No matching captures", zh: "没有匹配的历史记录"))
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                    Text("关闭无痕模式后，截图可在这里回看。")
+                    Text(L10n.t("Captures taken with Private Mode off appear here.", zh: "关闭无痕模式后，截图可在这里回看。"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -129,14 +129,14 @@ private struct HistoryExplorerView: View {
                 }
             }
         }
-        .confirmationDialog("确定清空全部截图历史吗？", isPresented: $showClearConfirm, titleVisibility: .visible) {
-            Button("清空全部", role: .destructive) {
+        .confirmationDialog(L10n.t("Clear all capture history?", zh: "确定清空全部截图历史吗？"), isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button(L10n.t("Clear All", zh: "清空全部"), role: .destructive) {
                 manager.clearAll()
                 selectedIDs.removeAll()
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.t("Cancel", zh: "取消"), role: .cancel) {}
         } message: {
-            Text("该操作将删除本地缓存的所有历史截图文件且不可恢复。")
+            Text(L10n.t("This permanently deletes all locally saved capture history.", zh: "该操作将删除本地缓存的所有历史截图文件且不可恢复。"))
         }
     }
 }
@@ -221,16 +221,16 @@ private struct HistoryDetailPane: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Label("已提取 OCR 文字", systemImage: "doc.text.viewfinder")
+                        Label(L10n.t("Recognized Text", zh: "已提取 OCR 文字"), systemImage: "doc.text.viewfinder")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("复制文字") {
+                        Button(L10n.t("Copy Text", zh: "复制文字")) {
                             let pb = NSPasteboard.general
                             pb.clearContents()
                             pb.setString(ocr, forType: .string)
                             SoundFeedback.play(.copy)
-                            ToastHUD.shared.show("已复制历史 OCR 文本")
+                            ToastHUD.shared.show(L10n.t("Copied recognized text", zh: "已复制历史 OCR 文本"))
                         }
                         .buttonStyle(.link)
                         .font(.caption)
@@ -253,7 +253,7 @@ private struct HistoryDetailPane: View {
             HStack {
                 Button(L10n.t("Continue editing", zh: "继续编辑")) { ProjectEditor.open(item: item) }
                 Spacer()
-                Text("⌘ / ⇧ 多选后可拼图").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.t("Use ⌘ or ⇧ to select items for a collage", zh: "⌘ / ⇧ 多选后可拼图")).font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal, 14).padding(.top, 8)
             ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
@@ -263,7 +263,7 @@ private struct HistoryDetailPane: View {
                         SoundFeedback.play(.pin)
                     }
                 } label: {
-                    Label("重新贴图", systemImage: "pin.fill")
+                    Label(L10n.t("Pin Again", zh: "重新贴图"), systemImage: "pin.fill")
                 }
                 .buttonStyle(.borderedProminent)
 
@@ -271,10 +271,10 @@ private struct HistoryDetailPane: View {
                     if let cg = HistoryManager.shared.loadCGImage(for: item) {
                         CaptureCoordinator.copyImageToPasteboard(cg)
                         SoundFeedback.play(.copy)
-                        ToastHUD.shared.show("已复制到剪贴板")
+                        ToastHUD.shared.show(L10n.t("Copied to Clipboard", zh: "已复制到剪贴板"))
                     }
                 } label: {
-                    Label("复制图片", systemImage: "doc.on.doc")
+                    Label(L10n.t("Copy Image", zh: "复制图片"), systemImage: "doc.on.doc")
                 }
 
                 Button {
@@ -291,7 +291,7 @@ private struct HistoryDetailPane: View {
                         }
                     }
                 } label: {
-                    Label("OCR 识字", systemImage: "doc.text.viewfinder")
+                    Label(L10n.t("Recognize Text", zh: "OCR 识字"), systemImage: "doc.text.viewfinder")
                 }
 
                 Button {
@@ -299,7 +299,7 @@ private struct HistoryDetailPane: View {
                         BeautifyWindowController.shared.present(cgImage: cg)
                     }
                 } label: {
-                    Label("美化", systemImage: "sparkles")
+                    Label(L10n.t("Screenshot Studio", zh: "美化"), systemImage: "sparkles")
                 }
 
                 Button {
@@ -307,7 +307,7 @@ private struct HistoryDetailPane: View {
                         CaptureCoordinator.presentSavePanel(for: cg)
                     }
                 } label: {
-                    Label("另存为", systemImage: "square.and.arrow.down")
+                    Label(L10n.t("Save As", zh: "另存为"), systemImage: "square.and.arrow.down")
                 }
 
                 Spacer()
@@ -317,14 +317,14 @@ private struct HistoryDetailPane: View {
                 } label: {
                     Image(systemName: "folder")
                 }
-                .help("在访达中显示原始文件")
+                .help(L10n.t("Show original file in Finder", zh: "在访达中显示原始文件"))
 
                 Button(role: .destructive) {
                     HistoryManager.shared.delete(item)
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help("删除此记录")
+                .help(L10n.t("Delete this capture", zh: "删除此记录"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

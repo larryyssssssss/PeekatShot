@@ -16,11 +16,20 @@ struct DetectedWindowInfo: Sendable {
 
 /// 智能自动对焦候选区域（支持子控件 → 内容区 → 窗口边框 → 全屏多层级切换）
 struct SnapCandidate: Equatable {
-    enum Kind: String {
-        case element = "控件"
-        case content = "内容区"
-        case window  = "窗口"
-        case screen  = "全屏"
+    enum Kind {
+        case element
+        case content
+        case window
+        case screen
+
+        var title: String {
+            switch self {
+            case .element: return L10n.t("Element", zh: "控件")
+            case .content: return L10n.t("Content Area", zh: "内容区")
+            case .window: return L10n.t("Window", zh: "窗口")
+            case .screen: return L10n.t("Full Screen", zh: "全屏")
+            }
+        }
     }
     let kind: Kind
     let localRect: CGRect
@@ -134,7 +143,7 @@ final class WindowDetector {
 
             // 2. 窗口本身（及若无 AX 时的内容区估算）
             if enableWindowSnap && winLocal.width >= 10 && winLocal.height >= 10 {
-                let winName = hitWindow.ownerName.isEmpty ? "窗口" : hitWindow.ownerName
+                let winName = hitWindow.ownerName.isEmpty ? L10n.t("Window", zh: "窗口") : hitWindow.ownerName
                 // 对于高窗口且尚未采集到内容区时，提供一个扣除 28pt 系统标题栏的「内容区」候选
                 if hitWindow.layer == 0 && winLocal.height > 120 && !chain.contains(where: { $0.kind == .content }) {
                     let contentRect = CGRect(
@@ -159,7 +168,7 @@ final class WindowDetector {
 
         // 3. 最外层兜底：整块屏幕
         appendIfDistinct(
-            SnapCandidate(kind: .screen, localRect: viewBounds, label: "当前屏幕"),
+            SnapCandidate(kind: .screen, localRect: viewBounds, label: L10n.t("Current Display", zh: "当前屏幕")),
             to: &chain
         )
 

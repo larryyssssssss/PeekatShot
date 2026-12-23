@@ -164,7 +164,7 @@ final class TranslateResultViewModel: ObservableObject {
     @Published var isCloudLoading: Bool = false
 
     @Published var targetLanguage: TranslationService.TargetLanguage = .auto
-    @Published var statusText: String = "识别并翻译中..."
+    @Published var statusText: String = L10n.t("Recognizing and translating…", zh: "识别并翻译中...")
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
     @Published var showSourceEditor: Bool = false
@@ -198,7 +198,7 @@ final class TranslateResultViewModel: ObservableObject {
     func startFromImage(_ cgImage: CGImage) {
         resetState()
         isLoading = true
-        statusText = "正在离线识字..."
+        statusText = L10n.t("Recognizing text offline…", zh: "正在离线识字...")
 
         currentTask = Task {
             do {
@@ -208,8 +208,8 @@ final class TranslateResultViewModel: ObservableObject {
                 self.sourceText = reflowed.text
                 guard !reflowed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     self.isLoading = false
-                    self.statusText = "未检测到文字"
-                    self.errorMessage = "选区内没有可识别的文字。"
+                    self.statusText = L10n.t("No text detected", zh: "未检测到文字")
+                    self.errorMessage = L10n.t("No readable text was found in this selection.", zh: "选区内没有可识别的文字。")
                     return
                 }
                 // 非长篇大段（≤ 4 段且 ≤ 260 字）默认直接显示原文；长篇大段自动折叠省空间
@@ -219,7 +219,7 @@ final class TranslateResultViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.isLoading = false
                 self.errorMessage = error.localizedDescription
-                self.statusText = "识别失败"
+                self.statusText = L10n.t("Recognition failed", zh: "识别失败")
             }
         }
     }
@@ -279,7 +279,7 @@ final class TranslateResultViewModel: ObservableObject {
             await MainActor.run {
                 guard let self, self.lookupQuery == query else { return }
                 self.isLookingUp = false
-                self.lookupMeaning = meaning ?? "未查到释义"
+                self.lookupMeaning = meaning ?? L10n.t("No definition found", zh: "未查到释义")
             }
         }
     }
@@ -306,7 +306,7 @@ final class TranslateResultViewModel: ObservableObject {
         primaryStatusBadge = ""
         let input = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else {
-            errorMessage = "原文为空"
+            errorMessage = L10n.t("Enter source text to translate.", zh: "原文为空")
             return
         }
         isLoading = true
@@ -314,7 +314,7 @@ final class TranslateResultViewModel: ObservableObject {
         translatedText = ""
         cloudTranslatedText = ""
         cloudErrorMessage = nil
-        statusText = "正在翻译..."
+        statusText = L10n.t("Translating…", zh: "正在翻译...")
 
         let hasCustomCloud = await TranslationService.hasCustomLLMConfigured()
         guard !Task.isCancelled else { return }
@@ -342,8 +342,8 @@ final class TranslateResultViewModel: ObservableObject {
         if appleInstalled && hasCustomCloud {
             self.hasDualMode = true
             self.isCloudLoading = true
-            self.cloudStatusBadge = "云端精翻中..."
-            self.statusText = "本地 + 云端翻译中..."
+            self.cloudStatusBadge = L10n.t("Translating in the cloud…", zh: "云端精翻中...")
+            self.statusText = L10n.t("Translating on-device and in the cloud…", zh: "本地 + 云端翻译中...")
             #if canImport(Translation)
             self.appleConfigTrigger += 1
             #endif
@@ -354,7 +354,7 @@ final class TranslateResultViewModel: ObservableObject {
         self.hasDualMode = false
 
         if appleInstalled {
-            self.statusText = "Apple 本地翻译中..."
+            self.statusText = L10n.t("Translating on-device with Apple…", zh: "Apple 本地翻译中...")
             #if canImport(Translation)
             self.appleConfigTrigger += 1
             #endif
@@ -363,7 +363,7 @@ final class TranslateResultViewModel: ObservableObject {
 
         guard hasCustomCloud else {
             isLoading = false
-            statusText = "选择翻译方式"
+            statusText = L10n.t("Choose a translation method", zh: "选择翻译方式")
             errorMessage = L10n.t("Offline unavailable. Configure a model or use Google.", zh: "本地翻译不可用，可配置云端模型。")
             return
         }
@@ -377,7 +377,7 @@ final class TranslateResultViewModel: ObservableObject {
         hasDualMode = false
         isLoading = true
         errorMessage = nil
-        statusText = "Google 翻译中..."
+        statusText = L10n.t("Translating with Google…", zh: "Google 翻译中...")
         currentTask = Task { await runNetwork(input: input, google: true) }
     }
 
@@ -394,7 +394,7 @@ final class TranslateResultViewModel: ObservableObject {
         } catch {
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
-            statusText = "翻译失败"
+            statusText = L10n.t("Translation failed", zh: "翻译失败")
         }
         isLoading = false
     }
@@ -422,13 +422,13 @@ final class TranslateResultViewModel: ObservableObject {
         translatedText = lines.joined(separator: " ")
     }
 
-    func copyText(_ text: String, label: String = "译文") {
+    func copyText(_ text: String, label: String = L10n.t("Translation", zh: "译文")) {
         guard !text.isEmpty else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
         SoundFeedback.play(.copy)
-        ToastHUD.shared.show("已复制\(label)（\(text.count) 字）")
+        ToastHUD.shared.show(L10n.t("Copied \(label) (\(text.count) characters)", zh: "已复制\(label)（\(text.count) 字）"))
     }
 
     func pinTranslation() {
@@ -536,7 +536,7 @@ private struct InlineTranslateCardView: View {
                         .background(viewModel.isCardPinned ? Color.orange.opacity(0.16) : Color.clear, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help(viewModel.isCardPinned ? "取消固定" : "固定卡片")
+                .help(viewModel.isCardPinned ? L10n.t("Unpin", zh: "取消固定") : L10n.t("Pin window", zh: "固定卡片"))
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
@@ -546,7 +546,7 @@ private struct InlineTranslateCardView: View {
                         .background(SnapPinTheme.subtleFill, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("关闭 (Esc)")
+                .help(L10n.t("Close (Esc)", zh: "关闭 (Esc)"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -561,10 +561,10 @@ private struct InlineTranslateCardView: View {
                     if viewModel.showSourceEditor && !viewModel.sourceText.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 8) {
-                                Text("原文")
+                                Text(L10n.t("Source", zh: "原文"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
-                                Text("划选单词/短语即可查词与朗读")
+                                Text(L10n.t("Select a word or phrase to look it up or hear it.", zh: "划选单词/短语即可查词与朗读"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.tertiary)
                                 Spacer()
@@ -576,9 +576,9 @@ private struct InlineTranslateCardView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("朗读原文")
+                                .help(L10n.t("Read source aloud", zh: "朗读原文"))
 
-                                Button("重译") {
+                                Button(L10n.t("Translate Again", zh: "重译")) {
                                     viewModel.runTranslation()
                                 }
                                 .buttonStyle(.plain)
@@ -615,7 +615,7 @@ private struct InlineTranslateCardView: View {
                                     .background(SnapPinTheme.accent.opacity(0.14), in: Circle())
                             }
                             .buttonStyle(.plain)
-                            .help("朗读「\(viewModel.lookupQuery)」")
+                            .help(L10n.t("Pronounce “\(viewModel.lookupQuery)”", zh: "朗读「\(viewModel.lookupQuery)」"))
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(viewModel.lookupQuery)
@@ -625,7 +625,7 @@ private struct InlineTranslateCardView: View {
                                 if viewModel.isLookingUp {
                                     HStack(spacing: 5) {
                                         ProgressView().controlSize(.mini)
-                                        Text("查词中...")
+                                        Text(L10n.t("Looking up…", zh: "查词中..."))
                                             .font(.system(size: 11.5))
                                             .foregroundStyle(.secondary)
                                     }
@@ -645,14 +645,14 @@ private struct InlineTranslateCardView: View {
 
                             if !viewModel.lookupMeaning.isEmpty && !viewModel.isLookingUp {
                                 Button {
-                                    viewModel.copyText(viewModel.lookupMeaning, label: "词义")
+                                    viewModel.copyText(viewModel.lookupMeaning, label: L10n.t("Definition", zh: "词义"))
                                 } label: {
                                     Image(systemName: "doc.on.doc")
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("复制词义")
+                                .help(L10n.t("Copy definition", zh: "复制词义"))
                             }
 
                             Button {
@@ -702,7 +702,7 @@ private struct InlineTranslateCardView: View {
                                 Circle()
                                     .fill(SnapPinTheme.accent)
                                     .frame(width: 6, height: 6)
-                                Text(viewModel.hasDualMode ? "本地译文" : "译文")
+                                Text(viewModel.hasDualMode ? L10n.t("On-Device Translation", zh: "本地译文") : L10n.t("Translation", zh: "译文"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 if !viewModel.primaryStatusBadge.isEmpty {
@@ -719,7 +719,7 @@ private struct InlineTranslateCardView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("朗读译文")
+                                .help(L10n.t("Read translation aloud", zh: "朗读译文"))
                             }
                             .padding(.horizontal, 14)
                             .padding(.top, 7)
@@ -742,7 +742,7 @@ private struct InlineTranslateCardView: View {
                             if viewModel.isCloudLoading {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.mini)
-                                    Text("云端 AI 精翻中（按顺位自动容灾）...")
+                                    Text(L10n.t("Translating with the configured cloud providers…", zh: "云端 AI 精翻中（按顺位自动容灾）..."))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
                                     Spacer()
@@ -754,7 +754,7 @@ private struct InlineTranslateCardView: View {
                                     Image(systemName: "info.circle.fill")
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.orange)
-                                    Text("云端暂不可用（已自动保留本地译文）：\(cloudErr)")
+                                    Text(L10n.t("Cloud translation unavailable. The on-device translation is still available. \(cloudErr)", zh: "云端暂不可用（已自动保留本地译文）：\(cloudErr)"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -769,15 +769,15 @@ private struct InlineTranslateCardView: View {
                                         Circle()
                                             .fill(SnapPinTheme.success)
                                             .frame(width: 6, height: 6)
-                                        Text("AI 精翻")
+                                        Text(L10n.t("AI Translation", zh: "AI 精翻"))
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(SnapPinTheme.success)
                                         Text(viewModel.cloudStatusBadge)
                                             .font(.system(size: 10.5))
                                             .foregroundStyle(.tertiary)
                                         Spacer()
-                                        Button("复制 AI") {
-                                            viewModel.copyText(viewModel.cloudTranslatedText, label: "AI 译文")
+                                        Button(L10n.t("Copy AI Translation", zh: "复制 AI")) {
+                                            viewModel.copyText(viewModel.cloudTranslatedText, label: L10n.t("AI translation", zh: "AI 译文"))
                                         }
                                         .buttonStyle(.plain)
                                         .font(.system(size: 11, weight: .medium))
@@ -823,7 +823,7 @@ private struct InlineTranslateCardView: View {
                         viewModel.showSourceEditor.toggle()
                     }
                 } label: {
-                    Text(viewModel.showSourceEditor ? "收起原文" : "显示原文")
+                    Text(viewModel.showSourceEditor ? L10n.t("Hide Source", zh: "收起原文") : L10n.t("Show Source", zh: "显示原文"))
                         .font(.system(size: 11.5))
                 }
                 .buttonStyle(.bordered)
@@ -832,13 +832,13 @@ private struct InlineTranslateCardView: View {
                 Button {
                     viewModel.tidyLineBreaks()
                 } label: {
-                    Text("去换行")
+                    Text(L10n.t("Join Lines", zh: "去换行"))
                         .font(.system(size: 11.5))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(viewModel.translatedText.isEmpty)
-                .help("合并译文多余换行")
+                .help(L10n.t("Join line breaks in the translation", zh: "合并译文多余换行"))
 
                 if viewModel.canPromptApplePack {
                     Button {
@@ -849,7 +849,7 @@ private struct InlineTranslateCardView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help("下载 macOS 本地离线翻译包")
+                    .help(L10n.t("Download macOS on-device translation languages", zh: "下载 macOS 本地离线翻译包"))
                 }
 
                 Spacer()
@@ -858,7 +858,7 @@ private struct InlineTranslateCardView: View {
                     viewModel.pinTranslation()
                     onClose()
                 } label: {
-                    Label("贴便签", systemImage: "pin")
+                    Label(L10n.t("Pin Note", zh: "贴便签"), systemImage: "pin")
                         .font(.system(size: 11.5))
                 }
                 .buttonStyle(.bordered)
@@ -866,9 +866,9 @@ private struct InlineTranslateCardView: View {
                 .disabled(viewModel.translatedText.isEmpty && viewModel.cloudTranslatedText.isEmpty)
 
                 Button {
-                    viewModel.copyText(viewModel.translatedText, label: "译文")
+                    viewModel.copyText(viewModel.translatedText, label: L10n.t("Translation", zh: "译文"))
                 } label: {
-                    Label("复制译文", systemImage: "doc.on.doc")
+                    Label(L10n.t("Copy Translation", zh: "复制译文"), systemImage: "doc.on.doc")
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -991,7 +991,7 @@ private final class SpeakableNSTextView: NSTextView {
         if range.length > 0, let swiftRange = Range(range, in: string) {
             let selected = String(string[swiftRange]).trimmingCharacters(in: .whitespacesAndNewlines)
             if !selected.isEmpty {
-                let item = NSMenuItem(title: "🔊 朗读选中内容（发音）", action: #selector(speakSelection), keyEquivalent: "")
+                let item = NSMenuItem(title: L10n.t("🔊 Speak Selection", zh: "🔊 朗读选中内容（发音）"), action: #selector(speakSelection), keyEquivalent: "")
                 item.target = self
                 menu.insertItem(item, at: 0)
                 menu.insertItem(.separator(), at: 1)
@@ -1048,7 +1048,7 @@ private struct AppleTranslationModifier: ViewModifier {
                             let resolved = TranslationService.resolveTargetLanguage(for: input, requested: viewModel.targetLanguage)
                             let det = TranslationService.detectedLanguageLabel(for: TranslationService.detectDominantLanguage(of: input))
                             viewModel.translatedText = response.targetText
-                            viewModel.primaryStatusBadge = "Apple 本地 · \(ms)ms"
+                            viewModel.primaryStatusBadge = L10n.t("Apple On-Device · \(ms) ms", zh: "Apple 本地 · \(ms)ms")
                             viewModel.statusText = "\(det) → \(resolved.displayName)"
                             viewModel.isLoading = false
                             viewModel.errorMessage = nil
@@ -1057,11 +1057,11 @@ private struct AppleTranslationModifier: ViewModifier {
                         await MainActor.run {
                             guard !Task.isCancelled, generation == viewModel.generation else { return }
                             viewModel.isLoading = false
-                            viewModel.statusText = "本地翻译失败"
+                            viewModel.statusText = L10n.t("On-device translation failed", zh: "本地翻译失败")
                             if viewModel.hasDualMode {
-                                viewModel.primaryStatusBadge = "本地不可用"
+                                viewModel.primaryStatusBadge = L10n.t("On-device translation unavailable", zh: "本地不可用")
                             } else {
-                                viewModel.errorMessage = "Apple 本地翻译不可用"
+                                viewModel.errorMessage = L10n.t("Apple on-device translation is unavailable", zh: "Apple 本地翻译不可用")
                             }
                         }
                     }

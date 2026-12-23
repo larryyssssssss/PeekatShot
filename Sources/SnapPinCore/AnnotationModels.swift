@@ -18,17 +18,17 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .select:      return "移动选区"
-        case .rectangle:   return "矩形"
-        case .ellipse:     return "椭圆"
-        case .arrow:       return "箭头"
-        case .pen:         return "画笔"
-        case .highlighter: return "荧光笔"
-        case .mosaic:      return "马赛克/模糊"
-        case .spotlight:   return "聚光灯聚焦"
-        case .text:        return "文字"
-        case .stepNumber:  return "序号标"
-        case .ruler:       return "像素标尺"
+        case .select:      return L10n.t("Move Selection", zh: "移动选区")
+        case .rectangle:   return L10n.t("Rectangle", zh: "矩形")
+        case .ellipse:     return L10n.t("Ellipse", zh: "椭圆")
+        case .arrow:       return L10n.t("Arrow", zh: "箭头")
+        case .pen:         return L10n.t("Pen", zh: "画笔")
+        case .highlighter: return L10n.t("Highlighter", zh: "荧光笔")
+        case .mosaic:      return L10n.t("Pixelate or Blur", zh: "马赛克/模糊")
+        case .spotlight:   return L10n.t("Spotlight", zh: "聚光灯聚焦")
+        case .text:        return L10n.t("Text", zh: "文字")
+        case .stepNumber:  return L10n.t("Numbered Step", zh: "序号标")
+        case .ruler:       return L10n.t("Pixel Ruler", zh: "像素标尺")
         }
     }
 }
@@ -39,8 +39,8 @@ public enum MosaicStyle: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .pixelate: return "像素马赛克"
-        case .blur:     return "高斯模糊"
+        case .pixelate: return L10n.t("Pixelate", zh: "像素马赛克")
+        case .blur:     return L10n.t("Blur", zh: "高斯模糊")
         }
     }
 }

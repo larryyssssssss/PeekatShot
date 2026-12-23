@@ -28,7 +28,7 @@ final class TableResultWindowController {
 
         let hosting = NSHostingController(rootView: TableResultView(viewModel: viewModel).tint(SnapPinTheme.accent))
         let win = NSWindow(contentViewController: hosting)
-        win.title = "SnapPin · 表格智能识别（Excel / Markdown）"
+        win.title = L10n.t("PeekatShot · Table Recognition", zh: "SnapPin · 表格智能识别（Excel / Markdown）")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 740, height: 480))
         win.minSize = NSSize(width: 560, height: 340)
@@ -46,11 +46,19 @@ final class TableResultWindowController {
 @MainActor
 private final class TableResultViewModel: ObservableObject {
     enum FormatTab: String, CaseIterable, Identifiable {
-        case preview  = "表格预览"
+        case preview
         case markdown = "Markdown"
-        case tsv      = "Excel / 飞书"
+        case tsv
         case csv      = "CSV"
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .preview: return L10n.t("Preview", zh: "表格预览")
+            case .tsv: return L10n.t("Spreadsheet", zh: "Excel / 飞书")
+            case .markdown, .csv: return rawValue
+            }
+        }
     }
 
     @Published var table = TableExtractor.ExtractedTable(rows: [])
@@ -70,7 +78,7 @@ private final class TableResultViewModel: ObservableObject {
                 self.table = extracted
                 self.isLoading = false
                 if extracted.rows.isEmpty {
-                    self.errorMessage = "未在图片中识别到表格文字"
+                    self.errorMessage = L10n.t("No table text found in the image", zh: "未在图片中识别到表格文字")
                 }
             } catch {
                 self.isLoading = false
@@ -80,17 +88,17 @@ private final class TableResultViewModel: ObservableObject {
     }
 
     func copyMarkdown() {
-        copyString(table.markdown, toast: "已复制 Markdown 表格（\(table.rowCount) 行 × \(table.columnCount) 列）")
+        copyString(table.markdown, toast: L10n.t("Copied Markdown table (\(table.rowCount) rows × \(table.columnCount) columns)", zh: "已复制 Markdown 表格（\(table.rowCount) 行 × \(table.columnCount) 列）"))
     }
 
     func copyExcelTSV() {
-        copyString(table.tsv, toast: "已复制表格（可直接粘贴到 Excel / 飞书表格自动分列）")
+        copyString(table.tsv, toast: L10n.t("Copied table. Paste it into a spreadsheet to preserve the columns.", zh: "已复制表格（可直接粘贴到 Excel / 飞书表格自动分列）"))
     }
 
     func exportCSV() {
         guard !table.rows.isEmpty else { return }
         let panel = NSSavePanel()
-        panel.title = "导出 CSV 表格"
+        panel.title = L10n.t("Export CSV", zh: "导出 CSV 表格")
         panel.nameFieldStringValue = "SnapPin_Table.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.directoryURL = URL(fileURLWithPath: AppSettings.shared.defaultSaveDirectory)
@@ -101,7 +109,7 @@ private final class TableResultViewModel: ObservableObject {
             if let data = bom.data(using: .utf8) {
                 try? data.write(to: url)
                 SoundFeedback.play(.save)
-                ToastHUD.shared.show("已导出 \(url.lastPathComponent)")
+                ToastHUD.shared.show(L10n.t("Exported \(url.lastPathComponent)", zh: "已导出 \(url.lastPathComponent)"))
             }
         }
     }
@@ -123,16 +131,16 @@ private struct TableResultView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.table.rows.isEmpty ? "表格识别" : "识别完成 · \(viewModel.table.rowCount) 行 × \(viewModel.table.columnCount) 列")
+                    Text(viewModel.table.rows.isEmpty ? L10n.t("Table Recognition", zh: "表格识别") : L10n.t("Recognized \(viewModel.table.rowCount) rows × \(viewModel.table.columnCount) columns", zh: "识别完成 · \(viewModel.table.rowCount) 行 × \(viewModel.table.columnCount) 列"))
                         .font(.headline)
-                    Text("自动按行列空间聚类还原，支持直接粘入 Excel / 飞书表格 / Notion / Markdown")
+                    Text(L10n.t("Reconstruct rows and columns from the image and copy them to a spreadsheet or a Markdown document.", zh: "自动按行列空间聚类还原，支持直接粘入 Excel / 飞书表格 / Notion / Markdown"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Picker("视图", selection: $viewModel.selectedTab) {
+                Picker(L10n.t("View", zh: "视图"), selection: $viewModel.selectedTab) {
                     ForEach(TableResultViewModel.FormatTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
+                        Text(tab.title).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -186,7 +194,7 @@ private struct TableResultView: View {
                 }
 
                 if viewModel.isLoading {
-                    ProgressView("正在分析表格行列结构...")
+                    ProgressView(L10n.t("Analyzing rows and columns…", zh: "正在分析表格行列结构..."))
                         .padding(16)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -199,7 +207,7 @@ private struct TableResultView: View {
                 Button {
                     viewModel.exportCSV()
                 } label: {
-                    Label("导出 CSV", systemImage: "square.and.arrow.down")
+                    Label(L10n.t("Export CSV", zh: "导出 CSV"), systemImage: "square.and.arrow.down")
                 }
                 .disabled(viewModel.table.rows.isEmpty)
 
@@ -208,14 +216,14 @@ private struct TableResultView: View {
                 Button {
                     viewModel.copyMarkdown()
                 } label: {
-                    Label("复制 Markdown", systemImage: "doc.plaintext")
+                    Label(L10n.t("Copy Markdown", zh: "复制 Markdown"), systemImage: "doc.plaintext")
                 }
                 .disabled(viewModel.table.rows.isEmpty)
 
                 Button {
                     viewModel.copyExcelTSV()
                 } label: {
-                    Label("复制为 Excel / 飞书表格", systemImage: "tablecells")
+                    Label(L10n.t("Copy for Spreadsheet", zh: "复制为 Excel / 飞书表格"), systemImage: "tablecells")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(viewModel.table.rows.isEmpty)

@@ -185,16 +185,16 @@ final class CaptureToolbarView: NSView {
 
         // 按工作流 4 分区排布：① 高频标注 → ② 撤销重做 → ③ AI/扩展能力 → ④ 最终交付（最右主操作）
         let drawingTools: [(AnnotationTool, String, String)] = [
-            (.rectangle,   "rectangle",              "矩形标注 (1)"),
-            (.arrow,       "arrow.up.right",         "箭头标注 (3)"),
-            (.highlighter, "highlighter",            "荧光笔 — 智能对齐文字行，同色可拖拽首尾 (5)"),
-            (.pen,         "pencil.tip",             "画笔 — 自动拉直/对齐文字行，按住⌥纯手绘 (4)"),
-            (.text,        "t.square",               "输入文字 — 双击已有文字可重编 (7)"),
-            (.mosaic,      "checkerboard.rectangle", "马赛克 / 高斯模糊 (6)"),
-            (.stepNumber,  "1.circle",               "序号步骤标 (8)"),
-            (.ellipse,     "circle",                 "椭圆标注 (2)"),
-            (.spotlight,   "sun.max.fill",           "聚光灯聚焦 (9)"),
-            (.ruler,       "ruler",                  "像素标尺测量 (M)")
+            (.rectangle,   "rectangle",              L10n.t("Rectangle (1)", zh: "矩形标注 (1)")),
+            (.arrow,       "arrow.up.right",         L10n.t("Arrow (3)", zh: "箭头标注 (3)")),
+            (.highlighter, "highlighter",            L10n.t("Highlighter — Snap to text lines (5)", zh: "荧光笔 — 智能对齐文字行，同色可拖拽首尾 (5)")),
+            (.pen,         "pencil.tip",             L10n.t("Pen — Hold ⌥ to draw freehand (4)", zh: "画笔 — 自动拉直/对齐文字行，按住⌥纯手绘 (4)")),
+            (.text,        "t.square",               L10n.t("Text — Double-click existing text to edit (7)", zh: "输入文字 — 双击已有文字可重编 (7)")),
+            (.mosaic,      "checkerboard.rectangle", L10n.t("Pixelate or Blur (6)", zh: "马赛克 / 高斯模糊 (6)")),
+            (.stepNumber,  "1.circle",               L10n.t("Numbered Steps (8)", zh: "序号步骤标 (8)")),
+            (.ellipse,     "circle",                 L10n.t("Ellipse (2)", zh: "椭圆标注 (2)")),
+            (.spotlight,   "sun.max.fill",           L10n.t("Spotlight (9)", zh: "聚光灯聚焦 (9)")),
+            (.ruler,       "ruler",                  L10n.t("Pixel Ruler (M)", zh: "像素标尺测量 (M)"))
         ]
 
         for (tool, symbol, tip) in drawingTools {
@@ -215,10 +215,10 @@ final class CaptureToolbarView: NSView {
         stack.addArrangedSubview(makeDivider())
 
         // ② 编辑撤销区
-        undoButton = makeIconButton(symbol: "arrow.uturn.backward", tooltip: "撤销 (⌘Z)", tint: .white) { [weak self] in
+        undoButton = makeIconButton(symbol: "arrow.uturn.backward", tooltip: L10n.t("Undo (⌘Z)", zh: "撤销 (⌘Z)"), tint: .white) { [weak self] in
             self?.callbacks.onUndo()
         }
-        redoButton = makeIconButton(symbol: "arrow.uturn.forward", tooltip: "重做 (⌘⇧Z)", tint: .white) { [weak self] in
+        redoButton = makeIconButton(symbol: "arrow.uturn.forward", tooltip: L10n.t("Redo (⌘⇧Z)", zh: "重做 (⌘⇧Z)"), tint: .white) { [weak self] in
             self?.callbacks.onRedo()
         }
         undoButton.isEnabled = false
@@ -230,14 +230,14 @@ final class CaptureToolbarView: NSView {
 
         // ③ AI 与扩展能力区（问 AI / 翻译 / OCR 高频在前，滚动/录屏紧随，美化后置）
         if let onAskAI = callbacks.onAskAI {
-            let aiBtn = makeTextBadgeButton(text: "AI", tooltip: "向 AI 提问 — 发送截图并追问，支持会话清单 (A)", tint: NSColor.systemPurple) {
+            let aiBtn = makeTextBadgeButton(text: "AI", tooltip: L10n.t("Ask AI about the screenshot (A)", zh: "向 AI 提问 — 发送截图并追问，支持会话清单 (A)"), tint: NSColor.systemPurple) {
                 onAskAI()
             }
             stack.addArrangedSubview(aiBtn)
         }
 
         if let onTranslate = callbacks.onTranslate {
-            let transBtn = makeIconButton(symbol: "translate", tooltip: "极速翻译 — 支持划词释义与朗读 (F)", tint: SnapPinTheme.accentNS) {
+            let transBtn = makeIconButton(symbol: "translate", tooltip: L10n.t("Translate with lookup and pronunciation (F)", zh: "极速翻译 — 支持划词释义与朗读 (F)"), tint: SnapPinTheme.accentNS) {
                 onTranslate()
             }
             stack.addArrangedSubview(transBtn)
@@ -246,28 +246,28 @@ final class CaptureToolbarView: NSView {
         let ocrBtn = makeTextBadgeButton(text: "OCR", tooltip: L10n.t("O OCR · ⇧O Copy text only", zh: "O 识字 / 转表格 · ⇧O 只复制文字"), tint: NSColor.systemCyan) { [weak self] in
             self?.callbacks.onOCR()
         }
-        let qrBtn = makeIconButton(symbol: "qrcode.viewfinder", tooltip: "识别二维码/条形码 (Q)", tint: NSColor.systemTeal) { [weak self] in
+        let qrBtn = makeIconButton(symbol: "qrcode.viewfinder", tooltip: L10n.t("Scan QR Code or Barcode (Q)", zh: "识别二维码/条形码 (Q)"), tint: NSColor.systemTeal) { [weak self] in
             self?.callbacks.onQRCode()
         }
         stack.addArrangedSubview(ocrBtn)
         stack.addArrangedSubview(qrBtn)
 
         if let onScroll = callbacks.onScrollCapture {
-            let scrollBtn = makeIconButton(symbol: "scroll", tooltip: "滚动长截图 — 自动/手动拼接长图 (L)", tint: NSColor.systemMint) {
+            let scrollBtn = makeIconButton(symbol: "scroll", tooltip: L10n.t("Scrolling Capture — Automatic or Manual (L)", zh: "滚动长截图 — 自动/手动拼接长图 (L)"), tint: NSColor.systemMint) {
                 onScroll()
             }
             stack.addArrangedSubview(scrollBtn)
         }
 
         if let onRecord = callbacks.onRecordRegion {
-            let recBtn = makeIconButton(symbol: "video.fill", tooltip: "区域录屏 — 导出高清 GIF / MP4 (R)", tint: NSColor.systemRed) {
+            let recBtn = makeIconButton(symbol: "video.fill", tooltip: L10n.t("Record Region as GIF or MP4 (R)", zh: "区域录屏 — 导出高清 GIF / MP4 (R)"), tint: NSColor.systemRed) {
                 onRecord()
             }
             stack.addArrangedSubview(recBtn)
         }
 
         // 低频项「美化与水印」后置在扩展区最末位，把黄金位置留给高频功能
-        let beautifyBtn = makeIconButton(symbol: "sparkles", tooltip: "截图美化与水印工作室 (B)", tint: NSColor.systemPurple) { [weak self] in
+        let beautifyBtn = makeIconButton(symbol: "sparkles", tooltip: L10n.t("Screenshot Studio (B)", zh: "截图美化与水印工作室 (B)"), tint: NSColor.systemPurple) { [weak self] in
             self?.callbacks.onBeautify()
         }
         stack.addArrangedSubview(beautifyBtn)
@@ -275,16 +275,16 @@ final class CaptureToolbarView: NSView {
         stack.addArrangedSubview(makeDivider())
 
         // ④ 最终交付区（保存 → 贴图 → 取消 → 完成复制，最右为视觉主按钮）
-        let saveBtn = makeIconButton(symbol: "square.and.arrow.down", tooltip: "保存到下载目录... (⌘S)", tint: .white) { [weak self] in
+        let saveBtn = makeIconButton(symbol: "square.and.arrow.down", tooltip: L10n.t("Save to Downloads… (⌘S)", zh: "保存到下载目录... (⌘S)"), tint: .white) { [weak self] in
             self?.callbacks.onSave()
         }
-        let pinBtn = makeIconButton(symbol: "pin.fill", tooltip: "贴图置顶到屏幕 (T)", tint: NSColor.systemOrange) { [weak self] in
+        let pinBtn = makeIconButton(symbol: "pin.fill", tooltip: L10n.t("Pin to Screen (T)", zh: "贴图置顶到屏幕 (T)"), tint: NSColor.systemOrange) { [weak self] in
             self?.callbacks.onPin()
         }
-        let cancelBtn = makeIconButton(symbol: "xmark", tooltip: "取消截屏 (Esc)", tint: NSColor.systemRed.withAlphaComponent(0.95)) { [weak self] in
+        let cancelBtn = makeIconButton(symbol: "xmark", tooltip: L10n.t("Cancel Capture (Esc)", zh: "取消截屏 (Esc)"), tint: NSColor.systemRed.withAlphaComponent(0.95)) { [weak self] in
             self?.callbacks.onCancel()
         }
-        let copyBtn = makeIconButton(symbol: "checkmark", tooltip: "复制截图并完成 (Enter)", tint: .white, background: NSColor.systemGreen) { [weak self] in
+        let copyBtn = makeIconButton(symbol: "checkmark", tooltip: L10n.t("Copy and Finish (Return)", zh: "复制截图并完成 (Enter)"), tint: .white, background: NSColor.systemGreen) { [weak self] in
             self?.callbacks.onCopy()
         }
 
@@ -325,7 +325,7 @@ final class CaptureToolbarView: NSView {
 
         for (idx, width) in strokeWidths.enumerated() {
             let dotSize: CGFloat = CGFloat(7 + idx * 3)
-            let tip = selectedTool == .text ? "字号 \(Int(14 + width * 2.2))" : "线条粗细 \(Int(width))pt"
+            let tip = selectedTool == .text ? L10n.t("Font size \(Int(14 + width * 2.2))", zh: "字号 \(Int(14 + width * 2.2))") : L10n.t("Stroke width \(Int(width)) pt", zh: "线条粗细 \(Int(width))pt")
             let btn = ActionButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28), onTap: { [weak self] in
                 self?.selectedLineWidth = width
                 self?.refreshSubBarSelection()
@@ -366,7 +366,7 @@ final class CaptureToolbarView: NSView {
                 self.refreshSubBarSelection()
                 self.callbacks.onFilledChanged(self.isFilled)
             }, onHover: { [weak self] button, entered in
-                if entered { self?.showHoverTip("切换空心描边 / 实心填充", above: button) } else { self?.hideHoverTip() }
+                if entered { self?.showHoverTip(L10n.t("Toggle outline or solid fill", zh: "切换空心描边 / 实心填充"), above: button) } else { self?.hideHoverTip() }
             })
             toggle.isBordered = false
             toggle.wantsLayer = true
@@ -388,7 +388,7 @@ final class CaptureToolbarView: NSView {
                 self.refreshSubBarSelection()
                 self.callbacks.onMosaicStyleChanged(self.mosaicStyle)
             }, onHover: { [weak self] button, entered in
-                if entered { self?.showHoverTip("切换像素马赛克 / 高斯模糊", above: button) } else { self?.hideHoverTip() }
+                if entered { self?.showHoverTip(L10n.t("Toggle pixelation or blur", zh: "切换像素马赛克 / 高斯模糊"), above: button) } else { self?.hideHoverTip() }
             })
             toggle.isBordered = false
             toggle.wantsLayer = true
@@ -412,7 +412,7 @@ final class CaptureToolbarView: NSView {
                     self?.refreshSubBarSelection()
                     self?.callbacks.onColorChanged(color)
                 }, onHover: { [weak self] view, entered in
-                    if entered { self?.showHoverTip("颜色 \(color.hexString)", above: view) } else { self?.hideHoverTip() }
+                    if entered { self?.showHoverTip(L10n.t("Color \(color.hexString)", zh: "颜色 \(color.hexString)"), above: view) } else { self?.hideHoverTip() }
                 })
                 colorButtons.append((color, swatch))
                 stack.addArrangedSubview(swatch)
@@ -420,7 +420,7 @@ final class CaptureToolbarView: NSView {
 
             let well = NSColorWell(style: .minimal)
             well.color = NSColor(cgColor: selectedColor.cgColor) ?? .systemRed
-            well.toolTip = "自定义更多颜色"
+            well.toolTip = L10n.t("Choose a custom color", zh: "自定义更多颜色")
             well.target = self
             well.action = #selector(handleCustomColorWellChanged(_:))
             well.translatesAutoresizingMaskIntoConstraints = false
@@ -434,7 +434,7 @@ final class CaptureToolbarView: NSView {
 
         if selectedTool == .stepNumber {
             stack.addArrangedSubview(makeDivider(height: 18))
-            let badge = NSTextField(labelWithString: "点击放置序号（拖拽带指向尖）")
+            let badge = NSTextField(labelWithString: L10n.t("Click to place a number, or drag to add a pointer", zh: "点击放置序号（拖拽带指向尖）"))
             badge.font = NSFont.systemFont(ofSize: 12)
             badge.textColor = NSColor.white.withAlphaComponent(0.8)
             stepBadgeLabel = badge
@@ -480,7 +480,7 @@ final class CaptureToolbarView: NSView {
     }
 
     func updateNextStepNumber(_ nextNum: Int) {
-        stepBadgeLabel?.stringValue = "下一序号 #\(nextNum)（拖拽带指向尖）"
+        stepBadgeLabel?.stringValue = L10n.t("Next number #\(nextNum) · Drag to add a pointer", zh: "下一序号 #\(nextNum)（拖拽带指向尖）")
     }
 
     private func toggleTool(_ tool: AnnotationTool) {
@@ -514,13 +514,13 @@ final class CaptureToolbarView: NSView {
             well.color = nsColor
         }
         if let fillBtn = fillToggleButton {
-            fillBtn.title = isFilled ? "实心" : "描边"
+            fillBtn.title = isFilled ? L10n.t("Solid", zh: "实心") : L10n.t("Outline", zh: "描边")
             fillBtn.layer?.backgroundColor = isFilled
                 ? NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
                 : NSColor.white.withAlphaComponent(0.16).cgColor
         }
         if let mosaicBtn = mosaicToggleButton {
-            mosaicBtn.title = (mosaicStyle == .pixelate) ? "像素块" : "高斯模糊"
+            mosaicBtn.title = (mosaicStyle == .pixelate) ? L10n.t("Pixelate", zh: "像素块") : L10n.t("Blur", zh: "高斯模糊")
             mosaicBtn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
         }
     }

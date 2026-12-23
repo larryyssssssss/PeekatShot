@@ -12,9 +12,9 @@ public struct WatermarkOptions: Equatable, Sendable {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .none:  return "无水印"
-            case .text:  return "文字水印"
-            case .image: return "图片 / Logo"
+            case .none:  return L10n.t("No Watermark", zh: "无水印")
+            case .text:  return L10n.t("Text", zh: "文字水印")
+            case .image: return L10n.t("Image or Logo", zh: "图片 / Logo")
             }
         }
     }
@@ -30,12 +30,12 @@ public struct WatermarkOptions: Equatable, Sendable {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .tiled:       return "全图斜向平铺"
-            case .bottomRight: return "右下角署名"
-            case .bottomLeft:  return "左下角署名"
-            case .topRight:    return "右上角署名"
-            case .topLeft:     return "左上角署名"
-            case .center:      return "画面正中"
+            case .tiled:       return L10n.t("Diagonal Tiles", zh: "全图斜向平铺")
+            case .bottomRight: return L10n.t("Bottom Right", zh: "右下角署名")
+            case .bottomLeft:  return L10n.t("Bottom Left", zh: "左下角署名")
+            case .topRight:    return L10n.t("Top Right", zh: "右上角署名")
+            case .topLeft:     return L10n.t("Top Left", zh: "左上角署名")
+            case .center:      return L10n.t("Center", zh: "画面正中")
             }
         }
     }
@@ -89,14 +89,14 @@ public struct BeautifyOptions: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .slateDark:    return "暗夜曜石"
-            case .ocean:        return "静谧海盐"
-            case .aurora:       return "微光蓝灰"
-            case .mint:         return "森系雾绿"
-            case .sunset:       return "暮色暖桃"
-            case .warmGold:     return "焦糖琥珀"
-            case .minimalLight: return "极简云白"
-            case .transparent:  return "透明阴影"
+            case .slateDark:    return L10n.t("Obsidian", zh: "暗夜曜石")
+            case .ocean:        return L10n.t("Sea Blue", zh: "静谧海盐")
+            case .aurora:       return L10n.t("Aurora", zh: "微光蓝灰")
+            case .mint:         return L10n.t("Forest Mist", zh: "森系雾绿")
+            case .sunset:       return L10n.t("Peach", zh: "暮色暖桃")
+            case .warmGold:     return L10n.t("Amber", zh: "焦糖琥珀")
+            case .minimalLight: return L10n.t("Cloud White", zh: "极简云白")
+            case .transparent:  return L10n.t("Clear", zh: "透明阴影")
             }
         }
 
@@ -123,9 +123,9 @@ public struct BeautifyOptions: Equatable, Sendable {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .glassBorder: return "玻璃描边"
-            case .none:        return "极简无框"
-            case .macOSChrome: return "macOS 窗口"
+            case .glassBorder: return L10n.t("Glass Border", zh: "玻璃描边")
+            case .none:        return L10n.t("Borderless", zh: "极简无框")
+            case .macOSChrome: return L10n.t("macOS Window", zh: "macOS 窗口")
             }
         }
     }
@@ -141,11 +141,11 @@ public struct BeautifyOptions: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .auto:      return "自适应"
-            case .ratio16x9: return "16:9 横屏"
-            case .ratio4x3:  return "4:3 幻灯片"
-            case .ratio1x1:  return "1:1 方图"
-            case .ratio3x4:  return "3:4 小红书"
+            case .auto:      return L10n.t("Original", zh: "自适应")
+            case .ratio16x9: return L10n.t("16:9 Widescreen", zh: "16:9 横屏")
+            case .ratio4x3:  return L10n.t("4:3 Slide", zh: "4:3 幻灯片")
+            case .ratio1x1:  return L10n.t("1:1 Square", zh: "1:1 方图")
+            case .ratio3x4:  return L10n.t("3:4 Portrait", zh: "3:4 小红书")
             }
         }
 

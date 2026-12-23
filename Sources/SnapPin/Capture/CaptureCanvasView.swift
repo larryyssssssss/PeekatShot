@@ -1124,33 +1124,33 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         let curPH = Int((selectionRect.height * scale).rounded())
 
         let alert = NSAlert()
-        alert.messageText = "精确尺寸与长宽比锁定"
-        alert.informativeText = "输入目标像素宽高，或锁定后续缩放的长宽比（当前缩放倍率 \(Int(scale))x）："
-        alert.addButton(withTitle: "应用")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("Selection Size and Aspect Ratio", zh: "精确尺寸与长宽比锁定")
+        alert.informativeText = L10n.t("Enter the width and height in pixels, or lock the aspect ratio for resizing. Current scale is \(Int(scale))×.", zh: "输入目标像素宽高，或锁定后续缩放的长宽比（当前缩放倍率 \(Int(scale))x）：")
+        alert.addButton(withTitle: L10n.t("Apply", zh: "应用"))
+        alert.addButton(withTitle: L10n.t("Cancel", zh: "取消"))
 
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 86))
 
-        let wLabel = NSTextField(labelWithString: "宽 (px):")
+        let wLabel = NSTextField(labelWithString: L10n.t("Width (px):", zh: "宽 (px):"))
         wLabel.frame = NSRect(x: 0, y: 56, width: 52, height: 22)
         let wField = NSTextField(string: "\(curPW)")
         wField.frame = NSRect(x: 54, y: 56, width: 76, height: 22)
 
-        let hLabel = NSTextField(labelWithString: "高 (px):")
+        let hLabel = NSTextField(labelWithString: L10n.t("Height (px):", zh: "高 (px):"))
         hLabel.frame = NSRect(x: 142, y: 56, width: 52, height: 22)
         let hField = NSTextField(string: "\(curPH)")
         hField.frame = NSRect(x: 196, y: 56, width: 76, height: 22)
 
-        let ratioLabel = NSTextField(labelWithString: "长宽比:")
+        let ratioLabel = NSTextField(labelWithString: L10n.t("Aspect ratio:", zh: "长宽比:"))
         ratioLabel.frame = NSRect(x: 0, y: 18, width: 52, height: 22)
         let ratioPopup = NSPopUpButton(frame: NSRect(x: 54, y: 14, width: 218, height: 26), pullsDown: false)
         let presets: [(String, CGFloat?)] = [
-            ("自由比例（不锁定）", nil),
-            ("16:9 横屏", 16.0 / 9.0),
-            ("4:3 幻灯片", 4.0 / 3.0),
-            ("1:1 正方形", 1.0),
-            ("3:4 竖图 / 小红书", 3.0 / 4.0),
-            ("9:16 竖屏手机", 9.0 / 16.0)
+            (L10n.t("Unlocked", zh: "自由比例（不锁定）"), nil),
+            (L10n.t("16:9 Widescreen", zh: "16:9 横屏"), 16.0 / 9.0),
+            (L10n.t("4:3 Slide", zh: "4:3 幻灯片"), 4.0 / 3.0),
+            (L10n.t("1:1 Square", zh: "1:1 正方形"), 1.0),
+            (L10n.t("3:4 Portrait", zh: "3:4 竖图 / 小红书"), 3.0 / 4.0),
+            (L10n.t("9:16 Phone", zh: "9:16 竖屏手机"), 9.0 / 16.0)
         ]
         for (title, _) in presets {
             ratioPopup.addItem(withTitle: title)
@@ -1366,12 +1366,12 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             var pillText = "\(pw) × \(ph) px"
             if isHoverPreview, let candidate = hoveredCandidate {
                 let levelInfo = hoverHierarchy.count > 1 ? " (\(hoverHierarchyIndex + 1)/\(hoverHierarchy.count))" : ""
-                let lockTag = isFocusLocked ? " 🔒已锁定" : ""
-                pillText = "\(candidate.label) · \(candidate.kind.rawValue)\(levelInfo) · \(pw) × \(ph)\(lockTag)"
+                let lockTag = isFocusLocked ? L10n.t(" 🔒 Locked", zh: " 🔒已锁定") : ""
+                pillText = "\(candidate.label) · \(candidate.kind.title)\(levelInfo) · \(pw) × \(ph)\(lockTag)"
             } else if lockedAspectRatio != nil {
-                pillText += " · 比例锁定（点此改尺寸）"
+                pillText += L10n.t(" · Aspect locked (click to resize)", zh: " · 比例锁定（点此改尺寸）")
             } else {
-                pillText += "（点此 / D 改尺寸）"
+                pillText += L10n.t(" (click or press D to resize)", zh: "（点此 / D 改尺寸）")
             }
             if isHoverPreview, Self.recentRegion?.displayID == capture.displayID {
                 pillText += L10n.t(" · V Reuse area", zh: " · V 复用选区")
@@ -1380,7 +1380,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 let marks = visibleMarks
                 if !marks.isEmpty {
                     if let i = marks.firstIndex(where: { $0.annotation.id == selectedAnnotationID }) {
-                        pillText += " · \(i + 1)/\(marks.count) \(marks[i].category.rawValue)"
+                        pillText += " · \(i + 1)/\(marks.count) \(marks[i].category.title)"
                     }
                     pillText += L10n.t(" · Tab Review · 6 Mask · P Preview / Esc Back", zh: " · Tab 逐处复核 · 6 补框 · P 预览 / Esc 返回")
                 }
@@ -1611,7 +1611,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
             .foregroundColor: NSColor.white.withAlphaComponent(0.65)
         ]
-        ("C取色 · ⇧格式 · 滚轮切层 · 空格锁" as NSString).draw(
+        (L10n.t("C copy color · ⇧ format · Scroll layers · Space lock", zh: "C取色 · ⇧格式 · 滚轮切层 · 空格锁") as NSString).draw(
             at: CGPoint(x: infoRect.minX + 6, y: infoRect.minY + 44),
             withAttributes: hintAttrs
         )

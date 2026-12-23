@@ -38,7 +38,7 @@ struct AIProvidersSettingsTab: View {
                 name: entry.name,
                 baseURL: "",
                 apiKeyURL: nil,
-                note: "自定义 OpenAI 兼容接口（可用于云端翻译或 AI 对话）",
+                note: L10n.t("Custom OpenAI-compatible endpoint for cloud translation or AI chat", zh: "自定义 OpenAI 兼容接口（可用于云端翻译或 AI 对话）"),
                 supplementalFreeModels: []
             )
         }
@@ -95,10 +95,10 @@ struct AIProvidersSettingsTab: View {
         let slots = translationSlotIndices(for: providerID)
         if !slots.isEmpty {
             let slotStr = slots.map { "#\($0)" }.joined(separator: "/")
-            parts.append("翻译 \(slotStr)")
+            parts.append(L10n.t("Translation \(slotStr)", zh: "翻译 \(slotStr)"))
         }
         if isUsedByAIChat(providerID) {
-            parts.append("AI 对话")
+            parts.append(L10n.t("AI Chat", zh: "AI 对话"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -141,23 +141,23 @@ struct AIProvidersSettingsTab: View {
                 .font(.system(size: 14))
                 .foregroundStyle(SnapPinTheme.accent)
             VStack(alignment: .leading, spacing: 1) {
-                Text("AI 模型配置中心")
+                Text(L10n.t("AI Models", zh: "AI 模型配置中心"))
                     .font(.system(size: 13, weight: .semibold))
-                Text("统一管理各平台 API Key 与接口地址；翻译与 AI 对话各自独立选用具体模型。")
+                Text(L10n.t("Set provider credentials here, then select models in Translate or AI Chat.", zh: "统一管理各平台 API Key 与接口地址；翻译与 AI 对话各自独立选用具体模型。"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer()
             HStack(spacing: 6) {
-                Text("已配置 \(configuredCount)")
+                Text(L10n.t("\(configuredCount) configured", zh: "已配置 \(configuredCount)"))
                     .font(.system(size: 11, weight: .medium))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(SnapPinTheme.accent.opacity(0.12), in: Capsule())
                     .foregroundStyle(SnapPinTheme.accent)
                 if verifiedCount > 0 {
-                    Text("已验证 \(verifiedCount)")
+                    Text(L10n.t("\(verifiedCount) verified", zh: "已验证 \(verifiedCount)"))
                         .font(.system(size: 11, weight: .medium))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -176,7 +176,7 @@ struct AIProvidersSettingsTab: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("内置服务商")
+                    Text(L10n.t("Built-In Providers", zh: "内置服务商"))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
@@ -188,7 +188,7 @@ struct AIProvidersSettingsTab: View {
                     }
 
                     if !customPresets.isEmpty {
-                        Text("自定义接口")
+                        Text(L10n.t("Custom Endpoint", zh: "自定义接口"))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 10)
@@ -209,7 +209,7 @@ struct AIProvidersSettingsTab: View {
                 let created = settings.addCustomProvider()
                 selectProvider(created.id)
             } label: {
-                Label("新增自定义接口", systemImage: "plus.circle.fill")
+                Label(L10n.t("Add Custom Endpoint", zh: "新增自定义接口"), systemImage: "plus.circle.fill")
                     .font(.system(size: 12, weight: .medium))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -231,21 +231,21 @@ struct AIProvidersSettingsTab: View {
 
                     let savedCfg = settings.providerConfigs[selectedProviderID]
                     if savedCfg?.isVerified == true {
-                        Label("已验证", systemImage: "checkmark.seal.fill")
+                        Label(L10n.t("Verified", zh: "已验证"), systemImage: "checkmark.seal.fill")
                             .font(.system(size: 10.5, weight: .semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(SnapPinTheme.success.opacity(0.14), in: Capsule())
                             .foregroundStyle(SnapPinTheme.success)
                     } else if savedCfg?.isConfigured == true {
-                        Text("待验证")
+                        Text(L10n.t("Unverified", zh: "待验证"))
                             .font(.system(size: 10.5, weight: .semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(SnapPinTheme.warning.opacity(0.15), in: Capsule())
                             .foregroundStyle(SnapPinTheme.warning)
                     } else {
-                        Text("未配置")
+                        Text(L10n.t("Not Configured", zh: "未配置"))
                             .font(.system(size: 10.5, weight: .medium))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -264,7 +264,7 @@ struct AIProvidersSettingsTab: View {
                 Button {
                     NSWorkspace.shared.open(keyURL)
                 } label: {
-                    Label("获取 Key", systemImage: "arrow.up.right.square")
+                    Label(L10n.t("Get API Key", zh: "获取 Key"), systemImage: "arrow.up.right.square")
                         .font(.system(size: 11.5))
                 }
                 .controlSize(.small)
@@ -276,7 +276,7 @@ struct AIProvidersSettingsTab: View {
                     settings.removeCustomProvider(id: removingID)
                     selectProvider(allVisiblePresets.first?.id ?? "zhipu")
                 } label: {
-                    Label("删除接口", systemImage: "trash")
+                    Label(L10n.t("Remove Endpoint", zh: "删除接口"), systemImage: "trash")
                         .font(.system(size: 11.5))
                 }
                 .controlSize(.small)
@@ -289,15 +289,15 @@ struct AIProvidersSettingsTab: View {
             if let warning = settings.credentialWarning {
                 Text(warning).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            Text("连接凭证")
+            Text(L10n.t("Connection Credentials", zh: "连接凭证"))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.secondary)
 
             if isSelectedCustomProvider {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("显示名称")
+                    Text(L10n.t("Display Name", zh: "显示名称"))
                         .font(.system(size: 12, weight: .medium))
-                    TextField("例如：中转站 / 公司内部接口 / 本地 Ollama", text: $draftCustomName)
+                    TextField(L10n.t("For example: API gateway, internal endpoint, or local Ollama", zh: "例如：中转站 / 公司内部接口 / 本地 Ollama"), text: $draftCustomName)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: draftCustomName) { _, newName in
                             let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -316,7 +316,7 @@ struct AIProvidersSettingsTab: View {
                     Button {
                         revealAPIKey.toggle()
                     } label: {
-                        Label(revealAPIKey ? "隐藏" : "显示", systemImage: revealAPIKey ? "eye.slash" : "eye")
+                        Label(revealAPIKey ? L10n.t("Hide", zh: "隐藏") : L10n.t("Show", zh: "显示"), systemImage: revealAPIKey ? "eye.slash" : "eye")
                             .font(.system(size: 11))
                     }
                     .buttonStyle(.plain)
@@ -325,16 +325,16 @@ struct AIProvidersSettingsTab: View {
                 HStack(spacing: 6) {
                     Group {
                         if revealAPIKey {
-                            TextField("粘贴该平台的 API Key（本地 Ollama 可留空）", text: $draftAPIKey)
+                            TextField(L10n.t("Enter an API key (optional for local Ollama)", zh: "粘贴该平台的 API Key（本地 Ollama 可留空）"), text: $draftAPIKey)
                         } else {
-                            SecureField("粘贴该平台的 API Key（本地 Ollama 可留空）", text: $draftAPIKey)
+                            SecureField(L10n.t("Enter an API key (optional for local Ollama)", zh: "粘贴该平台的 API Key（本地 Ollama 可留空）"), text: $draftAPIKey)
                         }
                     }
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
                     .onChange(of: draftAPIKey) { _, _ in persistDraft(markUnverified: true) }
 
-                    Button("粘贴") {
+                    Button(L10n.t("Paste", zh: "粘贴")) {
                         if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
                            !clip.isEmpty {
                             draftAPIKey = clip
@@ -363,9 +363,9 @@ struct AIProvidersSettingsTab: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("默认 / 测试模型")
+                    Text(L10n.t("Default and Test Model", zh: "默认 / 测试模型"))
                         .font(.system(size: 12, weight: .semibold))
-                    Text("用于下方连通性验证与缺省预填；翻译与 AI 对话可各自独立指定不同模型。")
+                    Text(L10n.t("Used to test the connection and prefill new selections. Translate and AI Chat can use different models.", zh: "用于下方连通性验证与缺省预填；翻译与 AI 对话可各自独立指定不同模型。"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -376,7 +376,7 @@ struct AIProvidersSettingsTab: View {
                     if isFetchingModels {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("拉取模型列表", systemImage: "arrow.triangle.2.circlepath")
+                        Label(L10n.t("Fetch Models", zh: "拉取模型列表"), systemImage: "arrow.triangle.2.circlepath")
                             .font(.system(size: 11.5))
                     }
                 }
@@ -384,7 +384,7 @@ struct AIProvidersSettingsTab: View {
                 .disabled(isFetchingModels || draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
-            TextField("输入或拉取模型 ID（如 glm-4-flash / gemini-3.1-flash-lite）", text: $draftModel)
+            TextField(L10n.t("Enter or fetch a model ID (e.g. gemini-3.1-flash-lite)", zh: "输入或拉取模型 ID（如 glm-4-flash / gemini-3.1-flash-lite）"), text: $draftModel)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12, design: .monospaced))
                 .onChange(of: draftModel) { _, _ in persistDraft(markUnverified: false) }
@@ -415,7 +415,7 @@ struct AIProvidersSettingsTab: View {
                     Image(systemName: isModelListExpanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Text(isModelListExpanded ? "收起可用模型（共 \(currentFetchedModels.count) 个）" : "展开浏览可用模型（共 \(currentFetchedModels.count) 个）")
+                    Text(isModelListExpanded ? L10n.t("Hide Models (\(currentFetchedModels.count))", zh: "收起可用模型（共 \(currentFetchedModels.count) 个）") : L10n.t("Show Models (\(currentFetchedModels.count))", zh: "展开浏览可用模型（共 \(currentFetchedModels.count) 个）"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.primary)
                     Spacer()
@@ -440,7 +440,7 @@ struct AIProvidersSettingsTab: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
-                        TextField("搜索模型名称（如 flash / pro / mini / free）...", text: $modelSearchText)
+                        TextField(L10n.t("Search models (e.g. flash, pro, mini, free)…", zh: "搜索模型名称（如 flash / pro / mini / free）..."), text: $modelSearchText)
                             .textFieldStyle(.plain)
                             .font(.system(size: 12))
                         if !modelSearchText.isEmpty {
@@ -461,7 +461,7 @@ struct AIProvidersSettingsTab: View {
                     .padding(.top, 6)
 
                     if filteredFetchedModels.isEmpty {
-                        Text("未找到匹配「\(modelSearchText)」的模型")
+                        Text(L10n.t("No models match “\(modelSearchText)”", zh: "未找到匹配「\(modelSearchText)」的模型"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
@@ -495,14 +495,14 @@ struct AIProvidersSettingsTab: View {
                                                 .lineLimit(1)
                                             Spacer(minLength: 4)
                                             if candidate.tier == .freeRecommended {
-                                                Text("免费")
+                                                Text(L10n.t("Free", zh: "免费"))
                                                     .font(.system(size: 10, weight: .semibold))
                                                     .padding(.horizontal, 6)
                                                     .padding(.vertical, 1.5)
                                                     .background(badgeColor.opacity(0.14), in: Capsule())
                                                     .foregroundStyle(badgeColor)
                                             } else if candidate.tier == .recommended {
-                                                Text("轻量高速")
+                                                Text(L10n.t("Fast", zh: "轻量高速"))
                                                     .font(.system(size: 10, weight: .medium))
                                                     .padding(.horizontal, 6)
                                                     .padding(.vertical, 1.5)
@@ -537,22 +537,22 @@ struct AIProvidersSettingsTab: View {
     private var providerActions: some View {
         HStack(spacing: 8) {
             if let usage = usageSummary(for: selectedProviderID) {
-                Label("正在用于：\(usage)", systemImage: "link.circle.fill")
+                Label(L10n.t("Used by \(usage)", zh: "正在用于：\(usage)"), systemImage: "link.circle.fill")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else if currentDraftConfig.isConfigured {
                 HStack(spacing: 6) {
-                    Button("去配翻译 →") { onJumpToTranslation() }
+                    Button(L10n.t("Open Translate →", zh: "去配翻译 →")) { onJumpToTranslation() }
                         .buttonStyle(.link)
                         .font(.system(size: 11.5))
                     Text("·").foregroundStyle(.tertiary)
-                    Button("去配 AI 对话 →") { onJumpToAIChat() }
+                    Button(L10n.t("Open AI Chat →", zh: "去配 AI 对话 →")) { onJumpToAIChat() }
                         .buttonStyle(.link)
                         .font(.system(size: 11.5))
                 }
             } else {
-                Text("填写 API Key 后即可在翻译与 AI 对话中选用")
+                Text(L10n.t("Add an API key to use this provider in Translate or AI Chat", zh: "填写 API Key 后即可在翻译与 AI 对话中选用"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -561,7 +561,7 @@ struct AIProvidersSettingsTab: View {
             Spacer()
 
             if settings.providerConfigs[selectedProviderID] != nil {
-                Button("清空") {
+                Button(L10n.t("Clear", zh: "清空")) {
                     settings.clearConfig(for: selectedProviderID)
                     loadDraft(for: selectedProviderID)
                     fetchStatus = nil
@@ -576,7 +576,7 @@ struct AIProvidersSettingsTab: View {
                 if isTesting {
                     ProgressView().controlSize(.small)
                 } else {
-                    Label("测试连接", systemImage: "bolt.horizontal.circle.fill")
+                    Label(L10n.t("Test Connection", zh: "测试连接"), systemImage: "bolt.horizontal.circle.fill")
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -627,7 +627,7 @@ struct AIProvidersSettingsTab: View {
 
                 HStack(spacing: 3) {
                     if usedInTranslation {
-                        Text("译")
+                        Text(L10n.t("Translate", zh: "译"))
                             .font(.system(size: 9.5, weight: .semibold))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
@@ -635,7 +635,7 @@ struct AIProvidersSettingsTab: View {
                             .foregroundStyle(SnapPinTheme.accent)
                     }
                     if usedInChat {
-                        Text("对话")
+                        Text(L10n.t("Chat", zh: "对话"))
                             .font(.system(size: 9.5, weight: .semibold))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
@@ -700,7 +700,7 @@ struct AIProvidersSettingsTab: View {
 
     private func fetchModels() {
         isFetchingModels = true
-        fetchStatus = "正在拉取该平台的可用模型列表..."
+        fetchStatus = L10n.t("Fetching available models…", zh: "正在拉取该平台的可用模型列表...")
         let pid = selectedProviderID
         let url = draftBaseURL
         let key = draftAPIKey
@@ -714,7 +714,7 @@ struct AIProvidersSettingsTab: View {
                 modelSearchText = ""
                 let freeCount = models.filter { $0.tier == .freeRecommended }.count
                 if models.isEmpty {
-                    fetchStatus = "⚠️ 接口返回成功，但未发现可用对话模型，请手动输入模型 ID。"
+                    fetchStatus = L10n.t("⚠️ No chat models returned. Enter a model ID manually.", zh: "⚠️ 接口返回成功，但未发现可用对话模型，请手动输入模型 ID。")
                 } else {
                     if draftModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || !models.contains(where: { $0.id == draftModel }) {
@@ -722,8 +722,8 @@ struct AIProvidersSettingsTab: View {
                         persistDraft(markUnverified: false)
                     }
                     isModelListExpanded = true
-                    let freeHint = freeCount > 0 ? "（含 \(freeCount) 个免费模型）" : ""
-                    fetchStatus = "✅ 已拉取 \(models.count) 个可用模型\(freeHint)，已预选 \(draftModel)"
+                    let freeHint = freeCount > 0 ? L10n.t(" (\(freeCount) free)", zh: "（含 \(freeCount) 个免费模型）") : ""
+                    fetchStatus = L10n.t("✅ Found \(models.count) models\(freeHint). Selected \(draftModel).", zh: "✅ 已拉取 \(models.count) 个可用模型\(freeHint)，已预选 \(draftModel)")
                 }
             } catch {
                 guard selectedProviderID == pid, draftBaseURL == url, draftAPIKey == key else { return }
@@ -734,7 +734,7 @@ struct AIProvidersSettingsTab: View {
 
     private func runConnectionTest() {
         isTesting = true
-        testStatus = "正在验证 \(currentPreset.name) 接口连通性..."
+        testStatus = L10n.t("Testing the \(currentPreset.name) connection…", zh: "正在验证 \(currentPreset.name) 接口连通性...")
         let pid = selectedProviderID
         let cfg = currentDraftConfig
 
@@ -750,10 +750,10 @@ struct AIProvidersSettingsTab: View {
                 var verifiedCfg = cfg
                 verifiedCfg.isVerified = true
                 settings.updateConfig(verifiedCfg, for: pid)
-                testStatus = settings.credentialWarning ?? "✅ 连接验证通过（\(res.durationMs)ms · 模型 \(cfg.model) 可用），配置已保存。"
+                testStatus = settings.credentialWarning ?? L10n.t("✅ Connected in \(res.durationMs) ms. Model \(cfg.model) is available. Settings saved.", zh: "✅ 连接验证通过（\(res.durationMs)ms · 模型 \(cfg.model) 可用），配置已保存。")
             } catch {
                 guard selectedProviderID == pid, currentDraftConfig == cfg else { return }
-                testStatus = "⚠️ 连接测试失败：\(error.localizedDescription)"
+                testStatus = L10n.t("⚠️ Connection test failed. \(error.localizedDescription)", zh: "⚠️ 连接测试失败：\(error.localizedDescription)")
             }
         }
     }

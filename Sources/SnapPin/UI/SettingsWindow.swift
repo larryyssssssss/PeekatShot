@@ -115,12 +115,22 @@ private struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
-            Section(L10n.t("Language & Updates", zh: "语言与更新")) {
+            Section(L10n.t("Appearance & Updates", zh: "外观与更新")) {
                 Picker(L10n.t("Interface Language", zh: "界面语言"), selection: $settings.appLanguage) {
                     ForEach(AppLanguage.allCases) { lang in
                         Text(lang.displayName).tag(lang)
                     }
                 }
+                Picker(L10n.t("Menu Bar Icon", zh: "菜单栏图标"), selection: $settings.menuBarIcon) {
+                    ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                        Image(nsImage: icon.image())
+                            .accessibilityLabel(icon.title)
+                            .help(icon.title)
+                            .tag(icon)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .help(settings.menuBarIcon.title)
                 HStack {
                     let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.4"
                     Text(L10n.t("Software Updates (v\(ver))", zh: "版本更新（v\(ver)）"))
@@ -258,14 +268,14 @@ private struct ShortcutsSettingsTab: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("自定义全局快捷键")
+                    Text(L10n.t("Global Shortcuts", zh: "自定义全局快捷键"))
                         .font(.headline)
-                    Text("默认全部留空，避免与你已安装的 Snipaste 冲突。点击右侧按键框即可录制，按 Esc 取消、退格键清空。")
+                    Text(L10n.t("Shortcuts start unassigned to avoid conflicts. Click a field and press a key combination. Use Esc to cancel or Delete to clear it.", zh: "默认全部留空，避免与你已安装的 Snipaste 冲突。点击右侧按键框即可录制，按 Esc 取消、退格键清空。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("全部清空") {
+                Button(L10n.t("Clear All", zh: "全部清空")) {
                     for action in HotKeyAction.allCases {
                         settings.setHotKey(nil, for: action)
                     }
@@ -300,7 +310,7 @@ private struct ShortcutsSettingsTab: View {
             .listStyle(.inset)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            Text("提示：截屏界面内部固定支持 1-8 切换工具、C 取色、Shift 切色值格式、Tab 切窗口/控件、T 贴图、O 识字、⌘Z 撤销、Enter 完成。")
+            Text(L10n.t("During capture, use 1–8 for tools, C to copy a color, Shift to change its format, Tab to target a window or control, T to pin, O for OCR, ⌘Z to undo, or Return to finish.", zh: "提示：截屏界面内部固定支持 1-8 切换工具、C 取色、Shift 切色值格式、Tab 切窗口/控件、T 贴图、O 识字、⌘Z 撤销、Enter 完成。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -314,14 +324,14 @@ private struct CaptureSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("智能吸附与取景") {
-                Toggle("启用窗口边界自动吸附", isOn: $settings.enableWindowSnapping)
-                Toggle("启用 UI 控件级精准吸附（需开启「辅助功能」权限，悬停按 Tab 切换）", isOn: $settings.enableElementSnapping)
-                Toggle("截屏画面包含鼠标指针", isOn: $settings.includeCursorInCapture)
+            Section(L10n.t("Selection and Snapping", zh: "智能吸附与取景")) {
+                Toggle(L10n.t("Snap to window edges", zh: "启用窗口边界自动吸附"), isOn: $settings.enableWindowSnapping)
+                Toggle(L10n.t("Snap to interface elements with Tab (requires Accessibility)", zh: "启用 UI 控件级精准吸附（需开启「辅助功能」权限，悬停按 Tab 切换）"), isOn: $settings.enableElementSnapping)
+                Toggle(L10n.t("Include the pointer in captures", zh: "截屏画面包含鼠标指针"), isOn: $settings.includeCursorInCapture)
             }
 
-            Section("像素放大镜与取色器") {
-                Picker("默认显示与复制的颜色格式", selection: $settings.defaultColorFormat) {
+            Section(L10n.t("Pixel Magnifier and Color Picker", zh: "像素放大镜与取色器")) {
+                Picker(L10n.t("Default color format", zh: "默认显示与复制的颜色格式"), selection: $settings.defaultColorFormat) {
                     ForEach(ColorFormat.allCases, id: \.self) { fmt in
                         Text(fmt.displayName).tag(fmt)
                     }
@@ -329,21 +339,21 @@ private struct CaptureSettingsTab: View {
                 .pickerStyle(.segmented)
             }
 
-            Section("本地离线 OCR（Vision 引擎）") {
-                Toggle("OCR 识别完成后自动复制全部文本到剪贴板", isOn: $settings.autoCopyOCRResult)
+            Section(L10n.t("Offline OCR (Apple Vision)", zh: "本地离线 OCR（Vision 引擎）")) {
+                Toggle(L10n.t("Automatically copy recognized text", zh: "OCR 识别完成后自动复制全部文本到剪贴板"), isOn: $settings.autoCopyOCRResult)
             }
 
-            Section("一键隐私自动打码规则") {
+            Section(L10n.t("Automatic Privacy Redaction", zh: "一键隐私自动打码规则")) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("已启用 \(settings.enabledSensitiveCategories.count) 类敏感信息检测")
+                        Text(L10n.t("\(settings.enabledSensitiveCategories.count) detection categories enabled", zh: "已启用 \(settings.enabledSensitiveCategories.count) 类敏感信息检测"))
                             .font(.system(size: 13, weight: .medium))
-                        Text("支持 AI Base URL、API Key、网址、密码、手机、姓名、地址、证件及自定义词")
+                        Text(L10n.t("Detect endpoint URLs, API keys, websites, passwords, phone numbers, names, addresses, IDs, and custom terms.", zh: "支持 AI Base URL、API Key、网址、密码、手机、姓名、地址、证件及自定义词"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("配置打码规则...") {
+                    Button(L10n.t("Configure Redaction…", zh: "配置打码规则...")) {
                         PrivacyRedactionConfigWindowController.shared.present(isFirstTime: false)
                     }
                 }
@@ -360,22 +370,22 @@ private struct PinSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("贴图浮窗行为") {
-                Toggle("新贴图默认显示窗口阴影", isOn: $settings.pinDefaultShadow)
+            Section(L10n.t("Pinned Window Behavior", zh: "贴图浮窗行为")) {
+                Toggle(L10n.t("Show a shadow on new pins", zh: "新贴图默认显示窗口阴影"), isOn: $settings.pinDefaultShadow)
 
-                Picker("双击贴图窗口时", selection: $settings.pinDoubleClickAction) {
+                Picker(L10n.t("Double-click a pinned window to", zh: "双击贴图窗口时"), selection: $settings.pinDoubleClickAction) {
                     ForEach(PinDoubleClickAction.allCases, id: \.self) { action in
                         Text(action.displayName).tag(action)
                     }
                 }
             }
 
-            Section("贴图常用操作速查") {
-                LabeledContent("鼠标滚轮", value: "自由缩放贴图（10% ~ 800%）")
-                LabeledContent("⌥ / ⌃ + 滚轮，或 +/-", value: "实时调节贴图透明度（15% ~ 100%）")
-                LabeledContent("R / H / V / 1", value: "旋转 90° / 水平翻转 / 垂直翻转 / 恢复 100%")
-                LabeledContent("O / ⌘C / ⌘S / Esc", value: "离线 OCR / 复制 / 保存 / 关闭贴图")
-                LabeledContent("剪贴板贴图", value: "自动识别图片、#HEX 色值（生成色卡）或纯文本（生成便签）")
+            Section(L10n.t("Pinned Window Shortcuts", zh: "贴图常用操作速查")) {
+                LabeledContent(L10n.t("Scroll wheel", zh: "鼠标滚轮"), value: L10n.t("Zoom (10%–800%)", zh: "自由缩放贴图（10% ~ 800%）"))
+                LabeledContent(L10n.t("⌥ or ⌃ + Scroll, or +/-", zh: "⌥ / ⌃ + 滚轮，或 +/-"), value: L10n.t("Change opacity (15%–100%)", zh: "实时调节贴图透明度（15% ~ 100%）"))
+                LabeledContent("R / H / V / 1", value: L10n.t("Rotate 90° / Flip horizontally / Flip vertically / Reset zoom", zh: "旋转 90° / 水平翻转 / 垂直翻转 / 恢复 100%"))
+                LabeledContent("O / ⌘C / ⌘S / Esc", value: L10n.t("OCR / Copy / Save / Close Pin", zh: "离线 OCR / 复制 / 保存 / 关闭贴图"))
+                LabeledContent(L10n.t("Pin from Clipboard", zh: "剪贴板贴图"), value: L10n.t("Pin an image, a #HEX color swatch, or a text note", zh: "自动识别图片、#HEX 色值（生成色卡）或纯文本（生成便签）"))
             }
         }
         .formStyle(.grouped)
@@ -389,7 +399,7 @@ private struct PermissionsSettingsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("系统隐私权限检查")
+            Text(L10n.t("macOS Privacy Permissions", zh: "系统隐私权限检查"))
                 .font(.headline)
 
             // 拖拽直授卡片（类似流星 / Snipaste 便捷拖拽授权）
@@ -399,12 +409,12 @@ private struct PermissionsSettingsTab: View {
                     .padding(6)
                     .background(SnapPinTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(SnapPinTheme.accent.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
-                    .help("按住并拖动 SnapPin 图标到右侧系统设置列表中")
+                    .help(L10n.t("Drag the PeekatShot icon into the list in System Settings", zh: "按住并拖动 SnapPin 图标到右侧系统设置列表中"))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("按住左侧图标，直接拖入系统设置列表即可秒速授权")
+                    Text(L10n.t("Drag this app icon into the list in System Settings", zh: "按住左侧图标，直接拖入系统设置列表即可秒速授权"))
                         .font(.system(size: 13, weight: .semibold))
-                    Text("无需手动翻找「应用程序」目录：先点下方「去授权 / 打开设置」，再将图标拖进列表并勾选开关。")
+                    Text(L10n.t("Open the relevant settings below, drag in the icon, and turn on permission.", zh: "无需手动翻找「应用程序」目录：先点下方「去授权 / 打开设置」，再将图标拖进列表并勾选开关。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -416,8 +426,8 @@ private struct PermissionsSettingsTab: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(SnapPinTheme.accent.opacity(0.22), lineWidth: 1))
 
             PermissionCardRow(
-                title: "屏幕录制（必需）",
-                description: "用于 ScreenCaptureKit 高清抓取屏幕像素、取色与识别窗口矩形。",
+                title: L10n.t("Screen Recording (Required)", zh: "屏幕录制（必需）"),
+                description: L10n.t("Capture screen pixels, sample colors, and detect window boundaries.", zh: "用于 ScreenCaptureKit 高清抓取屏幕像素、取色与识别窗口矩形。"),
                 granted: permissionService.hasScreenRecordingPermission,
                 onRequest: {
                     permissionService.requestScreenRecordingPermission()
@@ -429,8 +439,8 @@ private struct PermissionsSettingsTab: View {
             )
 
             PermissionCardRow(
-                title: "辅助功能（可选，用于控件级吸附）",
-                description: "开启后截屏悬停时可自动识别窗口内的单个按钮、侧边栏、卡片等子元素。",
+                title: L10n.t("Accessibility (Optional for Element Snapping)", zh: "辅助功能（可选，用于控件级吸附）"),
+                description: L10n.t("Detect buttons, sidebars, and other elements when hovering during capture.", zh: "开启后截屏悬停时可自动识别窗口内的单个按钮、侧边栏、卡片等子元素。"),
                 granted: permissionService.hasAccessibilityPermission,
                 onRequest: {
                     permissionService.requestAccessibilityPermission()
@@ -441,14 +451,14 @@ private struct PermissionsSettingsTab: View {
             )
 
             HStack {
-                Button("重新打开新手引导向导") {
+                Button(L10n.t("Open the Setup Guide", zh: "重新打开新手引导向导")) {
                     OnboardingWindowController.shared.show()
                 }
                 Spacer()
                 Button {
                     permissionService.refresh()
                 } label: {
-                    Label("刷新权限状态", systemImage: "arrow.clockwise")
+                    Label(L10n.t("Refresh Permissions", zh: "刷新权限状态"), systemImage: "arrow.clockwise")
                 }
             }
 
@@ -477,7 +487,7 @@ private struct PermissionCardRow: View {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(.system(size: 13.5, weight: .semibold))
-                    Text(granted ? "已授权" : "未授权")
+                    Text(granted ? L10n.t("Granted", zh: "已授权") : L10n.t("Not Granted", zh: "未授权"))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -492,12 +502,12 @@ private struct PermissionCardRow: View {
             Spacer()
 
             if !granted {
-                Button("去授权") {
+                Button(L10n.t("Grant Permission", zh: "去授权")) {
                     onRequest()
                 }
                 .buttonStyle(.borderedProminent)
             } else {
-                Button("打开设置") {
+                Button(L10n.t("Open Settings", zh: "打开设置")) {
                     onOpenSettings()
                 }
             }

@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import ImageIO
+import SnapPinCore
 import UniformTypeIdentifiers
 
 /// 单条 AI 识图对话消息
@@ -28,16 +29,22 @@ struct AIChatMessage: Identifiable, Codable, Equatable {
 
 /// 单个 AI 识图会话
 struct AIChatSession: Identifiable, Codable, Equatable {
+    fileprivate static let defaultTitle = "新截图提问"
+
     let id: UUID
     var title: String
     var modelName: String
+
+    var displayTitle: String {
+        title == Self.defaultTitle ? L10n.t("New Screenshot Question", zh: title) : title
+    }
     let createdAt: Date
     var lastActiveAt: Date
     var messages: [AIChatMessage]
 
     init(
         id: UUID = UUID(),
-        title: String = "新截图提问",
+        title: String = AIChatSession.defaultTitle,
         modelName: String = "",
         createdAt: Date = Date(),
         lastActiveAt: Date = Date(),
@@ -96,7 +103,7 @@ final class AIChatSessionStore: ObservableObject {
 
     @discardableResult
     func createNewSession(modelName: String = "") -> AIChatSession {
-        let session = AIChatSession(title: "新截图提问", modelName: modelName)
+        let session = AIChatSession(modelName: modelName)
         sessions.insert(session, at: 0)
         pruneIfNeeded()
         save()
@@ -115,7 +122,7 @@ final class AIChatSessionStore: ObservableObject {
             sessions[idx].modelName = modelName
         }
         // 自动用首条有文字的用户提问或首条 AI 摘要命名会话
-        if sessions[idx].title == "新截图提问" {
+        if sessions[idx].title == AIChatSession.defaultTitle {
             let trimmed = msg.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 let oneLine = trimmed.replacingOccurrences(of: "\n", with: " ")

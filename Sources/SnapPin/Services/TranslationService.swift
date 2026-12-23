@@ -20,8 +20,8 @@ enum TranslationService {
 
         var displayName: String {
             switch self {
-            case .auto:   return "自动（英↔中）"
-            case .zhHans: return "简体中文"
+            case .auto:   return L10n.t("Auto", zh: "自动（英↔中）")
+            case .zhHans: return L10n.t("Simplified Chinese", zh: "简体中文")
             case .en:     return "English"
             case .ja:     return "日本語"
             case .ko:     return "한국어"
@@ -61,8 +61,8 @@ enum TranslationService {
 
         var errorDescription: String? {
             switch self {
-            case .emptyText:            return "未识别到可翻译的文字"
-            case .networkFailed(let m): return "翻译请求失败：\(m)"
+            case .emptyText:            return L10n.t("No text to translate", zh: "未识别到可翻译的文字")
+            case .networkFailed(let m): return L10n.t("Translation request failed. \(m)", zh: "翻译请求失败：\(m)")
             }
         }
     }
@@ -76,27 +76,30 @@ enum TranslationService {
         /// 部分平台 /models 接口会隐藏官方免费轻量模型，拉取成功后自动补齐合并并标为「免费高速」
         let supplementalFreeModels: [String]
 
-        static let all: [ProviderPreset] = [
-            ProviderPreset(id: "zhipu",       name: "智谱清言 (BigModel)",      baseURL: "https://open.bigmodel.cn/api/paas/v4",                   apiKeyURL: "https://open.bigmodel.cn/usercenter/apikeys",                           note: "国内直连，含免费轻量模型",           supplementalFreeModels: ["glm-4-flash", "glm-4.5-flash"]),
-            ProviderPreset(id: "deepseek",    name: "DeepSeek (深度求索)",       baseURL: "https://api.deepseek.com/v1",                            apiKeyURL: "https://platform.deepseek.com/api_keys",                                note: "国内直连，性价比极高",              supplementalFreeModels: []),
-            ProviderPreset(id: "gemini",      name: "Google Gemini",            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", apiKeyURL: "https://aistudio.google.com/apikey",                                    note: "含免费额度，多语言能力强",           supplementalFreeModels: []),
-            ProviderPreset(id: "openai",      name: "OpenAI",                   baseURL: "https://api.openai.com/v1",                              apiKeyURL: "https://platform.openai.com/api-keys",                                  note: "官方标准接口",                     supplementalFreeModels: []),
-            ProviderPreset(id: "claude",      name: "Anthropic Claude",         baseURL: "https://api.anthropic.com/v1",                           apiKeyURL: "https://console.anthropic.com/settings/keys",                           note: "已内置原生 Claude 接口适配",        supplementalFreeModels: []),
-            ProviderPreset(id: "qwen",        name: "通义千问 (阿里云百炼)",      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",      apiKeyURL: "https://bailian.console.aliyun.com/?apiKey=1",                          note: "国内直连，中英互译精准",             supplementalFreeModels: []),
-            ProviderPreset(id: "volcengine",  name: "火山引擎 (豆包 Ark)",       baseURL: "https://ark.cn-beijing.volces.com/api/v3",               apiKeyURL: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",       note: "国内直连，需在控制台开通模型",        supplementalFreeModels: []),
-            ProviderPreset(id: "kimi",        name: "Kimi (月之暗面)",           baseURL: "https://api.moonshot.cn/v1",                             apiKeyURL: "https://platform.moonshot.cn/console/api-keys",                         note: "国内直连，长文本流畅",               supplementalFreeModels: []),
-            ProviderPreset(id: "siliconflow", name: "硅基流动 (SiliconFlow)",    baseURL: "https://api.siliconflow.cn/v1",                          apiKeyURL: "https://cloud.siliconflow.cn/account/ak",                               note: "国内直连，聚合多款免费小模型",        supplementalFreeModels: ["Qwen/Qwen2.5-7B-Instruct", "THUDM/glm-4-9b-chat"]),
-            ProviderPreset(id: "openrouter",  name: "OpenRouter (多模型聚合)",    baseURL: "https://openrouter.ai/api/v1",                           apiKeyURL: "https://openrouter.ai/keys",                                            note: "聚合全球模型，含 :free 免费模型",     supplementalFreeModels: []),
-            ProviderPreset(id: "groq",        name: "Groq (极速推理)",           baseURL: "https://api.groq.com/openai/v1",                         apiKeyURL: "https://console.groq.com/keys",                                         note: "LPU 硬件超低延迟",                  supplementalFreeModels: []),
-            ProviderPreset(id: "ollama",      name: "本机 Ollama (免 Key)",      baseURL: "http://127.0.0.1:11434/v1",                              apiKeyURL: "https://ollama.com/download",                                           note: "100% 本地运行，无需 API Key",       supplementalFreeModels: []),
-            ProviderPreset(id: "custom",      name: "自定义接口 (手动填写)",      baseURL: "",                                                       apiKeyURL: nil,                                                                     note: "任意 OpenAI 兼容中转或自建服务",      supplementalFreeModels: [])
-        ]
+        static var all: [ProviderPreset] {
+            [
+                ProviderPreset(id: "zhipu",       name: L10n.t("Zhipu BigModel", zh: "智谱清言 (BigModel)"),      baseURL: "https://open.bigmodel.cn/api/paas/v4",                   apiKeyURL: "https://open.bigmodel.cn/usercenter/apikeys",                           note: L10n.t("Includes free lightweight models", zh: "国内直连，含免费轻量模型"),           supplementalFreeModels: ["glm-4-flash", "glm-4.5-flash"]),
+                ProviderPreset(id: "deepseek",    name: L10n.t("DeepSeek", zh: "DeepSeek (深度求索)"),       baseURL: "https://api.deepseek.com/v1",                            apiKeyURL: "https://platform.deepseek.com/api_keys",                                note: L10n.t("OpenAI-compatible API", zh: "国内直连，性价比极高"),              supplementalFreeModels: []),
+                ProviderPreset(id: "gemini",      name: "Google Gemini",            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", apiKeyURL: "https://aistudio.google.com/apikey",                                    note: L10n.t("Multilingual models with a free tier", zh: "含免费额度，多语言能力强"),           supplementalFreeModels: []),
+                ProviderPreset(id: "openai",      name: "OpenAI",                   baseURL: "https://api.openai.com/v1",                              apiKeyURL: "https://platform.openai.com/api-keys",                                  note: L10n.t("Official OpenAI API", zh: "官方标准接口"),                     supplementalFreeModels: []),
+                ProviderPreset(id: "claude",      name: "Anthropic Claude",         baseURL: "https://api.anthropic.com/v1",                           apiKeyURL: "https://console.anthropic.com/settings/keys",                           note: L10n.t("Native Claude API", zh: "已内置原生 Claude 接口适配"),        supplementalFreeModels: []),
+                ProviderPreset(id: "qwen",        name: L10n.t("Qwen (Alibaba Cloud)", zh: "通义千问 (阿里云百炼)"),      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",      apiKeyURL: "https://bailian.console.aliyun.com/?apiKey=1",                          note: L10n.t("English and Chinese translation models", zh: "国内直连，中英互译精准"),             supplementalFreeModels: []),
+                ProviderPreset(id: "volcengine",  name: L10n.t("Volcengine (Doubao Ark)", zh: "火山引擎 (豆包 Ark)"),       baseURL: "https://ark.cn-beijing.volces.com/api/v3",               apiKeyURL: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",       note: L10n.t("Enable models in the Volcengine console", zh: "国内直连，需在控制台开通模型"),        supplementalFreeModels: []),
+                ProviderPreset(id: "kimi",        name: L10n.t("Kimi (Moonshot AI)", zh: "Kimi (月之暗面)"),           baseURL: "https://api.moonshot.cn/v1",                             apiKeyURL: "https://platform.moonshot.cn/console/api-keys",                         note: L10n.t("Models support long inputs", zh: "国内直连，长文本流畅"),               supplementalFreeModels: []),
+                ProviderPreset(id: "siliconflow", name: L10n.t("SiliconFlow", zh: "硅基流动 (SiliconFlow)"),    baseURL: "https://api.siliconflow.cn/v1",                          apiKeyURL: "https://cloud.siliconflow.cn/account/ak",                               note: L10n.t("Includes free lightweight models", zh: "国内直连，聚合多款免费小模型"),        supplementalFreeModels: ["Qwen/Qwen2.5-7B-Instruct", "THUDM/glm-4-9b-chat"]),
+                ProviderPreset(id: "openrouter",  name: L10n.t("OpenRouter", zh: "OpenRouter (多模型聚合)"),    baseURL: "https://openrouter.ai/api/v1",                           apiKeyURL: "https://openrouter.ai/keys",                                            note: L10n.t("Model gateway with :free options", zh: "聚合全球模型，含 :free 免费模型"),     supplementalFreeModels: []),
+                ProviderPreset(id: "groq",        name: L10n.t("Groq", zh: "Groq (极速推理)"),           baseURL: "https://api.groq.com/openai/v1",                         apiKeyURL: "https://console.groq.com/keys",                                         note: L10n.t("Low-latency LPU inference", zh: "LPU 硬件超低延迟"),                  supplementalFreeModels: []),
+                ProviderPreset(id: "ollama",      name: L10n.t("Local Ollama (No Key Required)", zh: "本机 Ollama (免 Key)"),      baseURL: "http://127.0.0.1:11434/v1",                              apiKeyURL: "https://ollama.com/download",                                           note: L10n.t("Runs locally without an API key", zh: "100% 本地运行，无需 API Key"),       supplementalFreeModels: []),
+                ProviderPreset(id: "custom",      name: L10n.t("Custom Endpoint", zh: "自定义接口 (手动填写)"),      baseURL: "",                                                       apiKeyURL: nil,                                                                     note: L10n.t("Custom OpenAI-compatible API", zh: "任意 OpenAI 兼容中转或自建服务"),      supplementalFreeModels: [])
+            ]
+        }
 
         static func match(baseURL: String) -> ProviderPreset {
             let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { return all.last! }
             let clean = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
-            return all.first(where: { !$0.baseURL.isEmpty && clean.caseInsensitiveCompare($0.baseURL) == .orderedSame }) ?? all.last!
+            let presets = all
+            return presets.first(where: { !$0.baseURL.isEmpty && clean.caseInsensitiveCompare($0.baseURL) == .orderedSame }) ?? presets.last!
         }
     }
 
@@ -111,10 +114,10 @@ enum TranslationService {
 
             var badge: String {
                 switch self {
-                case .freeRecommended: return "★ 免费高速"
-                case .recommended:     return "★ 极速"
-                case .suitable:        return "通用"
-                case .slow:            return "较慢"
+                case .freeRecommended: return L10n.t("★ Free and Fast", zh: "★ 免费高速")
+                case .recommended:     return L10n.t("★ Fast", zh: "★ 极速")
+                case .suitable:        return L10n.t("General", zh: "通用")
+                case .slow:            return L10n.t("Slower", zh: "较慢")
                 }
             }
         }
@@ -133,7 +136,7 @@ enum TranslationService {
     static func fetchAvailableModels(baseURL: String, apiKey: String) async throws -> [ModelCandidate] {
         let trimmedBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedBase.isEmpty else {
-            throw TranslationError.networkFailed("请先填写接口地址 (Base URL)")
+            throw TranslationError.networkFailed(L10n.t("Enter a base URL", zh: "请先填写接口地址 (Base URL)"))
         }
         var cleanBase = trimmedBase.hasSuffix("/") ? String(trimmedBase.dropLast()) : trimmedBase
         if cleanBase.hasSuffix("/chat/completions") {
@@ -148,7 +151,7 @@ enum TranslationService {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let endpoint = cleanBase.hasSuffix("/models") ? cleanBase : "\(cleanBase)/models"
         guard let url = URL(string: endpoint) else {
-            throw TranslationError.networkFailed("Base URL 格式无效")
+            throw TranslationError.networkFailed(L10n.t("Invalid base URL", zh: "Base URL 格式无效"))
         }
 
         var req = URLRequest(url: url, timeoutInterval: 10.0)
@@ -164,7 +167,7 @@ enum TranslationService {
 
         let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
-            throw TranslationError.networkFailed("无有效网络响应")
+            throw TranslationError.networkFailed(L10n.t("No valid network response", zh: "无有效网络响应"))
         }
         guard (200...299).contains(http.statusCode) else {
             throw TranslationError.networkFailed(PrivateRequestSession.httpMessage(http.statusCode))
@@ -173,7 +176,7 @@ enum TranslationService {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = json["data"] as? [[String: Any]]
         else {
-            throw TranslationError.networkFailed("接口未返回标准 OpenAI models 列表格式")
+            throw TranslationError.networkFailed(L10n.t("The endpoint did not return an OpenAI-compatible model list", zh: "接口未返回标准 OpenAI models 列表格式"))
         }
 
         var ids = list.compactMap { item -> String? in
@@ -229,13 +232,13 @@ enum TranslationService {
             }
 
             if knownFreeIDs.contains(lower) || lower.contains(":free") {
-                candidates.append(ModelCandidate(id: trimmed, tier: .freeRecommended, reason: "官方免费高速模型，适合日常实时翻译"))
+                candidates.append(ModelCandidate(id: trimmed, tier: .freeRecommended, reason: L10n.t("Free model suitable for routine translation", zh: "官方免费高速模型，适合日常实时翻译")))
             } else if slowReasoningKeywords.contains(where: { lower.contains($0) }) {
-                candidates.append(ModelCandidate(id: trimmed, tier: .slow, reason: "思考推理型模型，首字延迟较长"))
+                candidates.append(ModelCandidate(id: trimmed, tier: .slow, reason: L10n.t("Reasoning model with a slower initial response", zh: "思考推理型模型，首字延迟较长")))
             } else if fastKeywords.contains(where: { lower.contains($0) }) {
-                candidates.append(ModelCandidate(id: trimmed, tier: .recommended, reason: "轻量高速，适合实时截屏翻译"))
+                candidates.append(ModelCandidate(id: trimmed, tier: .recommended, reason: L10n.t("Fast model suitable for screenshot translation", zh: "轻量高速，适合实时截屏翻译")))
             } else {
-                candidates.append(ModelCandidate(id: trimmed, tier: .suitable, reason: "通用对话模型，适合高质量精翻"))
+                candidates.append(ModelCandidate(id: trimmed, tier: .suitable, reason: L10n.t("General chat model suitable for translation", zh: "通用对话模型，适合高质量精翻")))
             }
         }
 
@@ -268,14 +271,14 @@ enum TranslationService {
 
     static func detectedLanguageLabel(for lang: NLLanguage?) -> String {
         switch lang {
-        case .simplifiedChinese:  return "简体中文"
-        case .traditionalChinese: return "繁体中文"
-        case .english:            return "英文"
-        case .japanese:           return "日文"
-        case .korean:             return "韩文"
-        case .french:             return "法文"
-        case .german:             return "德文"
-        default:                  return "自动检测"
+        case .simplifiedChinese:  return L10n.t("Simplified Chinese", zh: "简体中文")
+        case .traditionalChinese: return L10n.t("Traditional Chinese", zh: "繁体中文")
+        case .english:            return L10n.t("English", zh: "英文")
+        case .japanese:           return L10n.t("Japanese", zh: "日文")
+        case .korean:             return L10n.t("Korean", zh: "韩文")
+        case .french:             return L10n.t("French", zh: "法文")
+        case .german:             return L10n.t("German", zh: "德文")
+        default:                  return L10n.t("Auto Detect", zh: "自动检测")
         }
     }
 
@@ -316,14 +319,14 @@ enum TranslationService {
 
         let chain = await MainActor.run { AppSettings.shared.activeCloudFailoverChain }
         guard !chain.isEmpty else {
-            throw TranslationError.networkFailed("未配置可用的云端翻译模型")
+            throw TranslationError.networkFailed(L10n.t("No cloud translation model configured", zh: "未配置可用的云端翻译模型"))
         }
 
         let resolvedTarget = resolveTargetLanguage(for: trimmed, requested: target)
         let dominant = detectDominantLanguage(of: trimmed)
         let detectedLabel = detectedLanguageLabel(for: dominant)
 
-        var lastErrorMsg = "请求失败"
+        var lastErrorMsg = L10n.t("Request failed", zh: "请求失败")
         let maxAttempts = min(chain.count, 3)
 
         for index in 0..<maxAttempts {
@@ -345,7 +348,7 @@ enum TranslationService {
                     timeout: 10.0
                 )
                 let ms = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded())
-                let tag = maxAttempts > 1 && index > 0 ? "\(model)（顺位 #\(index + 1)）" : model
+                let tag = maxAttempts > 1 && index > 0 ? L10n.t("\(model) (priority #\(index + 1))", zh: "\(model)（顺位 #\(index + 1)）") : model
                 return TranslationResult(
                     sourceText: trimmed,
                     translatedText: translated,
@@ -362,7 +365,7 @@ enum TranslationService {
         }
 
         if maxAttempts > 1 {
-            throw TranslationError.networkFailed("已按序尝试 \(maxAttempts) 个云端模型均失败（最后：\(lastErrorMsg)）")
+            throw TranslationError.networkFailed(L10n.t("All \(maxAttempts) cloud models failed. Last error: \(lastErrorMsg)", zh: "已按序尝试 \(maxAttempts) 个云端模型均失败（最后：\(lastErrorMsg)）"))
         }
         throw TranslationError.networkFailed(lastErrorMsg)
     }
@@ -400,7 +403,7 @@ enum TranslationService {
         if let cfg = activeCfg, !cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let model = cfg.model.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !model.isEmpty else {
-                throw TranslationError.networkFailed("请先拉取并选择或填写一个模型 ID")
+                throw TranslationError.networkFailed(L10n.t("Select or enter a model ID first", zh: "请先拉取并选择或填写一个模型 ID"))
             }
             let translated = try await translateViaOpenAICompatible(
                 text: trimmed,
@@ -420,7 +423,7 @@ enum TranslationService {
             )
         }
 
-        throw TranslationError.networkFailed("未配置翻译服务地址")
+        throw TranslationError.networkFailed(L10n.t("No translation endpoint configured", zh: "未配置翻译服务地址"))
     }
 
     static func googleTranslation(text: String, target: TargetLanguage) async throws -> TranslationResult {
@@ -460,7 +463,7 @@ enum TranslationService {
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let json = try JSONSerialization.jsonObject(with: data) as? [Any]
         else {
-            throw TranslationError.networkFailed("在线翻译服务不可达")
+            throw TranslationError.networkFailed(L10n.t("Unable to reach the online translation service", zh: "在线翻译服务不可达"))
         }
 
         // 返回形态为 [["译文", "源语种"]] 或 ["译文"]
@@ -470,7 +473,7 @@ enum TranslationService {
         if let translated = json.first as? String, !translated.isEmpty {
             return translated
         }
-        throw TranslationError.networkFailed("在线翻译解析失败")
+        throw TranslationError.networkFailed(L10n.t("Could not read the online translation response", zh: "在线翻译解析失败"))
     }
 
     private static func translateViaGoogleGTX(text: String, targetCode: String) async throws -> String {
@@ -491,10 +494,10 @@ enum TranslationService {
               let root = try JSONSerialization.jsonObject(with: data) as? [Any],
               let segments = root.first as? [Any]
         else {
-            throw TranslationError.networkFailed("备用接口不可达")
+            throw TranslationError.networkFailed(L10n.t("Could not reach the fallback endpoint", zh: "备用接口不可达"))
         }
         let joined = segments.compactMap { ($0 as? [Any])?.first as? String }.joined()
-        guard !joined.isEmpty else { throw TranslationError.networkFailed("译文为空") }
+        guard !joined.isEmpty else { throw TranslationError.networkFailed(L10n.t("The result is empty", zh: "译文为空")) }
         return joined
     }
 
@@ -527,7 +530,7 @@ enum TranslationService {
             ? normalizedBase
             : "\(normalizedBase)/chat/completions"
         guard let url = URL(string: endpoint) else {
-            throw TranslationError.networkFailed("自定义接口地址无效")
+            throw TranslationError.networkFailed(L10n.t("Invalid custom endpoint URL", zh: "自定义接口地址无效"))
         }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
@@ -552,7 +555,7 @@ enum TranslationService {
 
         let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
-            throw TranslationError.networkFailed("无有效网络响应")
+            throw TranslationError.networkFailed(L10n.t("No valid network response", zh: "无有效网络响应"))
         }
         guard (200...299).contains(http.statusCode) else {
             throw TranslationError.networkFailed(PrivateRequestSession.httpMessage(http.statusCode))
@@ -563,7 +566,7 @@ enum TranslationService {
               let content = msg["content"] as? String,
               !content.isEmpty
         else {
-            throw TranslationError.networkFailed("大模型返回内容为空或格式异常")
+            throw TranslationError.networkFailed(L10n.t("The model returned an empty or unexpected response", zh: "大模型返回内容为空或格式异常"))
         }
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -577,7 +580,7 @@ enum TranslationService {
     ) async throws -> String {
         let endpoint = baseURL.hasSuffix("/messages") ? baseURL : "\(baseURL)/messages"
         guard let url = URL(string: endpoint) else {
-            throw TranslationError.networkFailed("Claude 接口地址无效")
+            throw TranslationError.networkFailed(L10n.t("Invalid Claude endpoint URL", zh: "Claude 接口地址无效"))
         }
         var req = URLRequest(url: url, timeoutInterval: 15.0)
         req.httpMethod = "POST"
@@ -597,7 +600,7 @@ enum TranslationService {
 
         let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
-            throw TranslationError.networkFailed("Claude 无有效网络响应")
+            throw TranslationError.networkFailed(L10n.t("No valid response from Claude", zh: "Claude 无有效网络响应"))
         }
         guard (200...299).contains(http.statusCode) else {
             throw TranslationError.networkFailed(PrivateRequestSession.httpMessage(http.statusCode))
@@ -607,7 +610,7 @@ enum TranslationService {
               let textOut = contents.first?["text"] as? String,
               !textOut.isEmpty
         else {
-            throw TranslationError.networkFailed("Claude 返回内容为空或格式异常")
+            throw TranslationError.networkFailed(L10n.t("Claude returned an empty or unexpected response", zh: "Claude 返回内容为空或格式异常"))
         }
         return textOut.trimmingCharacters(in: .whitespacesAndNewlines)
     }

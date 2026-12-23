@@ -82,7 +82,7 @@ final class PinManager: ObservableObject {
             HistoryManager.shared.record(cgImage: cgImage, source: .pin)
             pin(cgImage: cgImage)
             SoundFeedback.play(.pin)
-            ToastHUD.shared.show("已贴出剪贴板图片", symbol: "pin.fill", accent: .systemOrange)
+            ToastHUD.shared.show(L10n.t("Pinned clipboard image", zh: "已贴出剪贴板图片"), symbol: "pin.fill", accent: .systemOrange)
             return
         }
 
@@ -93,20 +93,20 @@ final class PinManager: ObservableObject {
                let swatchCG = Self.renderColorSwatchCard(color: color) {
                 pin(cgImage: swatchCG)
                 SoundFeedback.play(.pin)
-                ToastHUD.shared.show("已贴出色卡 \(color.hexString)", symbol: "paintpalette.fill", accent: .systemCyan)
+                ToastHUD.shared.show(L10n.t("Pinned color swatch \(color.hexString)", zh: "已贴出色卡 \(color.hexString)"), symbol: "paintpalette.fill", accent: .systemCyan)
                 return
             }
 
             if let textCG = Self.renderTextNoteCard(text: text) {
                 pin(cgImage: textCG)
                 SoundFeedback.play(.pin)
-                ToastHUD.shared.show("已贴出文本便签", symbol: "note.text", accent: .systemOrange)
+                ToastHUD.shared.show(L10n.t("Pinned text note", zh: "已贴出文本便签"), symbol: "note.text", accent: .systemOrange)
                 return
             }
         }
 
         SoundFeedback.play(.error)
-        ToastHUD.shared.show("剪贴板中没有可贴出的图片或文字", symbol: "clipboard", accent: .systemOrange)
+        ToastHUD.shared.show(L10n.t("No image or text to pin from the clipboard", zh: "剪贴板中没有可贴出的图片或文字"), symbol: "clipboard", accent: .systemOrange)
     }
 
     func pinTextCard(_ text: String) {
@@ -118,7 +118,7 @@ final class PinManager: ObservableObject {
 
     func toggleAllPinsVisibility() {
         guard !controllers.isEmpty else {
-            ToastHUD.shared.show("当前没有置顶贴图", symbol: "pin.slash", accent: .secondaryLabelColor)
+            ToastHUD.shared.show(L10n.t("No pinned images", zh: "当前没有置顶贴图"), symbol: "pin.slash", accent: .secondaryLabelColor)
             return
         }
         allPinsHidden.toggle()
@@ -129,14 +129,14 @@ final class PinManager: ObservableObject {
                 c.window?.orderFrontRegardless()
             }
         }
-        ToastHUD.shared.show(allPinsHidden ? "已隐藏全部贴图（\(controllers.count)）" : "已恢复显示全部贴图（\(controllers.count)）", symbol: "pin.fill", accent: .systemOrange)
+        ToastHUD.shared.show(allPinsHidden ? L10n.t("Hid all pins (\(controllers.count))", zh: "已隐藏全部贴图（\(controllers.count)）") : L10n.t("Restored all pins (\(controllers.count))", zh: "已恢复显示全部贴图（\(controllers.count)）"), symbol: "pin.fill", accent: .systemOrange)
     }
 
     func disableAllClickThrough() {
         for c in controllers where c.isClickThrough {
             c.setClickThrough(false)
         }
-        ToastHUD.shared.show("已解除全部贴图的鼠标穿透", symbol: "cursorarrow.rays", accent: .systemBlue)
+        ToastHUD.shared.show(L10n.t("Restored mouse interaction for all pins", zh: "已解除全部贴图的鼠标穿透"), symbol: "cursorarrow.rays", accent: .systemBlue)
     }
 
     func closeAllPins() {

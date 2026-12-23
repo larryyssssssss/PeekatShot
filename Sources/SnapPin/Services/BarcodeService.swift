@@ -1,3 +1,4 @@
+import SnapPinCore
 import Foundation
 import AppKit
 import SwiftUI
@@ -47,7 +48,7 @@ enum BarcodeService {
                 let codes = try await detectCodes(in: cgImage)
                 guard !codes.isEmpty else {
                     SoundFeedback.play(.error)
-                    ToastHUD.shared.show("选区内未检测到二维码或条形码", symbol: "qrcode.viewfinder", accent: .systemOrange)
+                    ToastHUD.shared.show(L10n.t("No QR code or barcode found in this selection", zh: "选区内未检测到二维码或条形码"), symbol: "qrcode.viewfinder", accent: .systemOrange)
                     return
                 }
 
@@ -58,12 +59,12 @@ enum BarcodeService {
                 SoundFeedback.play(.copy)
 
                 let title = codes.count == 1
-                    ? "识别到 \(codes[0].symbology)（已复制，可直接编辑）"
-                    : "识别到 \(codes.count) 个码（已复制，可直接编辑）"
+                    ? L10n.t("Read \(codes[0].symbology) · Copied and ready to edit", zh: "识别到 \(codes[0].symbology)（已复制，可直接编辑）")
+                    : L10n.t("Read \(codes.count) codes · Copied and ready to edit", zh: "识别到 \(codes.count) 个码（已复制，可直接编辑）")
                 QRResultWindowController.shared.present(title: title, initialText: combined)
             } catch {
                 SoundFeedback.play(.error)
-                ToastHUD.shared.show("二维码识别失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .systemRed)
+                ToastHUD.shared.show(L10n.t("Could not read the QR code. \(error.localizedDescription)", zh: "二维码识别失败：\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .systemRed)
             }
         }
     }
@@ -156,7 +157,7 @@ private final class QRResultPanel: NSPanel {
 
 @MainActor
 private final class QRResultViewModel: ObservableObject {
-    @Published var title: String = "二维码识别结果"
+    @Published var title: String = L10n.t("QR Code Results", zh: "二维码识别结果")
     @Published var editableText: String = ""
 
     var firstValidURL: URL? {
@@ -179,7 +180,7 @@ private final class QRResultViewModel: ObservableObject {
         pb.clearContents()
         pb.setString(content, forType: .string)
         SoundFeedback.play(.copy)
-        ToastHUD.shared.show("已复制编辑后的内容（\(content.count) 字）")
+        ToastHUD.shared.show(L10n.t("Copied the edited content (\(content.count) characters)", zh: "已复制编辑后的内容（\(content.count) 字）"))
     }
 
     func openLinkIfValid() {
@@ -192,7 +193,7 @@ private final class QRResultViewModel: ObservableObject {
         guard !content.isEmpty, let qrCG = BarcodeService.generateQRCodeImage(from: content, size: 320) else { return }
         PinManager.shared.pin(cgImage: qrCG)
         SoundFeedback.play(.pin)
-        ToastHUD.shared.show("已按编辑后内容生成新二维码并贴图", symbol: "qrcode", accent: .systemCyan)
+        ToastHUD.shared.show(L10n.t("Generated and pinned a new QR code from the edited content", zh: "已按编辑后内容生成新二维码并贴图"), symbol: "qrcode", accent: .systemCyan)
     }
 }
 
@@ -220,7 +221,7 @@ private struct QRResultCardView: View {
                         .background(SnapPinTheme.subtleFill, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("关闭 (Esc)")
+                .help(L10n.t("Close (Esc)", zh: "关闭 (Esc)"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -245,7 +246,7 @@ private struct QRResultCardView: View {
                     Button {
                         viewModel.openLinkIfValid()
                     } label: {
-                        Label("打开链接", systemImage: "safari")
+                        Label(L10n.t("Open Link", zh: "打开链接"), systemImage: "safari")
                             .font(.system(size: 11.5))
                     }
                     .buttonStyle(.bordered)
@@ -256,13 +257,13 @@ private struct QRResultCardView: View {
                     viewModel.pinRegeneratedQRCode()
                     onClose()
                 } label: {
-                    Label("生成新码贴图", systemImage: "qrcode")
+                    Label(L10n.t("Pin New QR Code", zh: "生成新码贴图"), systemImage: "qrcode")
                         .font(.system(size: 11.5))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(viewModel.editableText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("把修改后的文字重新生成二维码并贴到屏幕")
+                .help(L10n.t("Generate and pin a QR code with the edited text", zh: "把修改后的文字重新生成二维码并贴到屏幕"))
 
                 Spacer()
 
@@ -270,7 +271,7 @@ private struct QRResultCardView: View {
                     viewModel.copyEditedText()
                     onClose()
                 } label: {
-                    Label("复制内容", systemImage: "doc.on.doc")
+                    Label(L10n.t("Copy Content", zh: "复制内容"), systemImage: "doc.on.doc")
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)

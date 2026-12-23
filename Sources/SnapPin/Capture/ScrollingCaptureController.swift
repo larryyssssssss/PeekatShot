@@ -49,7 +49,7 @@ final class ScrollingCaptureController {
         guard !isActive else { return }
         guard PermissionService.shared.ensureScreenRecordingPermissionForCapture() else { return }
 
-        ToastHUD.shared.show("请框选需要滚动截长图的区域（支持智能吸附）", symbol: "arrow.down.doc", accent: .systemCyan, duration: 2.2)
+        ToastHUD.shared.show(L10n.t("Select a region to capture while scrolling", zh: "请框选需要滚动截长图的区域（支持智能吸附）"), symbol: "arrow.down.doc", accent: .systemCyan, duration: 2.2)
 
         CaptureCoordinator.shared.startCapture(mode: .regionPicker { [weak self] displayCapture, localRect in
             self?.beginSession(displayCapture: displayCapture, localRect: localRect)
@@ -70,7 +70,7 @@ final class ScrollingCaptureController {
         latestFrameBox.clear()
 
         guard updateInitialCropFromRect(localRect) else {
-            ToastHUD.shared.show("选区过小，无法开始滚动长截图", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+            ToastHUD.shared.show(L10n.t("The selection is too small for scrolling capture", zh: "选区过小，无法开始滚动长截图"), symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
             return
         }
 
@@ -102,7 +102,7 @@ final class ScrollingCaptureController {
     private func lockRegionAndStartCapture(autoScroll: Bool) {
         guard isAdjusting, let capture = initialCapture else { return }
         guard updateInitialCropFromRect(targetLocalRect), let initialImg = stitchedImage else {
-            ToastHUD.shared.show("选区过小，请先拉大选区", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+            ToastHUD.shared.show(L10n.t("Make the selection larger", zh: "选区过小，请先拉大选区"), symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
             return
         }
 
@@ -174,8 +174,8 @@ final class ScrollingCaptureController {
                 self.stream = scStream
             } catch {
                 guard self.latestFrameBox === frameBox else { return }
-                self.pause("采集启动失败，请重新框选。")
-                ToastHUD.shared.show("滚动采集流启动失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+                self.pause(L10n.t("Could not start capture. Select the region again.", zh: "采集启动失败，请重新框选。"))
+                ToastHUD.shared.show(L10n.t("Could not start scrolling capture. \(error.localizedDescription)", zh: "滚动采集流启动失败：\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
             }
         }
     }
@@ -281,7 +281,7 @@ final class ScrollingCaptureController {
             // 静止页面可能没有新帧，不能把无输出判定为触底。
             waitingTicks += 1
             if isAutoScrolling && waitingTicks >= 8 {
-                pause("未收到新画面，请检查滚动区域或手动续接。")
+                pause(L10n.t("No new frames received. Check the region or resume manually.", zh: "未收到新画面，请检查滚动区域或手动续接。"))
             }
             return
         }
@@ -306,17 +306,17 @@ final class ScrollingCaptureController {
                 if self.isAutoScrolling {
                     self.idleTickCount += 1
                     if self.idleTickCount >= 6 {
-                        self.pause("画面未变化，请检查是否到达边界。")
+                        self.pause(L10n.t("No change detected. Check whether you reached the end.", zh: "画面未变化，请检查是否到达边界。"))
                     }
                 }
             case .unmatched:
-                self.pause("接缝未匹配。请退回到与预览重叠的位置，再点手动续接。")
+                self.pause(L10n.t("Could not align the images. Scroll back to overlap the preview, then resume manually.", zh: "接缝未匹配。请退回到与预览重叠的位置，再点手动续接。"))
             case .invalidSize:
-                self.pause("画面尺寸变化，请保存已有部分并重新框选。")
+                self.pause(L10n.t("The capture size changed. Save the current result and select a new region.", zh: "画面尺寸变化，请保存已有部分并重新框选。"))
             case .limit:
-                self.pause("已达 24,000 像素或面积上限，请分段保存。")
+                self.pause(L10n.t("Capture limits reached. Save the current result and continue in sections.", zh: "已达 24,000 像素或面积上限，请分段保存。"))
             case .renderFailed:
-                self.pause("图像处理失败，已保留上次结果，可重试。")
+                self.pause(L10n.t("Image processing failed. The previous result is available while you retry.", zh: "图像处理失败，已保留上次结果，可重试。"))
             }
             if self.isAutoScrolling { self.sendSyntheticScroll() }
         }
@@ -400,10 +400,10 @@ final class ScrollingCaptureController {
     private func promptAccessibilityForAutoScroll() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "「自动滚动」需要辅助功能权限"
-        alert.informativeText = "发送自动滚轮事件需要系统「辅助功能」权限；你现在也可以直接点「手动滚动」用鼠标/触控板手动滚动（无需权限）。"
-        alert.addButton(withTitle: "去开启辅助功能")
-        alert.addButton(withTitle: "改为手动滚动")
+        alert.messageText = L10n.t("Automatic Scrolling Requires Accessibility", zh: "「自动滚动」需要辅助功能权限")
+        alert.informativeText = L10n.t("Grant Accessibility access for automatic scrolling, or use your mouse or trackpad to scroll manually.", zh: "发送自动滚轮事件需要系统「辅助功能」权限；你现在也可以直接点「手动滚动」用鼠标/触控板手动滚动（无需权限）。")
+        alert.addButton(withTitle: L10n.t("Open Accessibility Settings", zh: "去开启辅助功能"))
+        alert.addButton(withTitle: L10n.t("Scroll Manually", zh: "改为手动滚动"))
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             PermissionService.shared.requestAccessibilityPermission()
@@ -424,7 +424,7 @@ final class ScrollingCaptureController {
             let fileURL = recorded.map { HistoryManager.shared.imageURL(for: $0) }
             QuickAccessOverlayController.shared.present(cgImage: img, existingFileURL: fileURL)
         } else {
-            ToastHUD.shared.show("长截图已复制（\(img.width) × \(img.height)）")
+            ToastHUD.shared.show(L10n.t("Copied scrolling capture (\(img.width) × \(img.height))", zh: "长截图已复制（\(img.width) × \(img.height)）"))
         }
     }
 
@@ -523,11 +523,11 @@ private struct ScrollControlHUDView: View {
                 Image(systemName: "scroll.fill")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(SnapPinTheme.hudCyan)
-                Text("滚动长截图")
+                Text(L10n.t("Scrolling Capture", zh: "滚动长截图"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Text(state.isAdjusting ? "调整范围" : "已拼 \(state.frameCount) 帧")
+                Text(state.isAdjusting ? L10n.t("Adjust Region", zh: "调整范围") : L10n.t("\(state.frameCount) frames joined", zh: "已拼 \(state.frameCount) 帧"))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -545,7 +545,7 @@ private struct ScrollControlHUDView: View {
                         .background(Color.white.opacity(0.1), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("取消 (Esc)")
+                .help(L10n.t("Cancel (Esc)", zh: "取消 (Esc)"))
             }
 
             // 实时长图预览区
@@ -570,18 +570,18 @@ private struct ScrollControlHUDView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
 
             HStack {
-                Picker("方向", selection: $state.direction) {
-                    Text("向下").tag(ImageStitcher.Direction.down)
-                    Text("向上").tag(ImageStitcher.Direction.up)
+                Picker(L10n.t("Direction", zh: "方向"), selection: $state.direction) {
+                    Text(L10n.t("Down", zh: "向下")).tag(ImageStitcher.Direction.down)
+                    Text(L10n.t("Up", zh: "向上")).tag(ImageStitcher.Direction.up)
                 }.labelsHidden().pickerStyle(.segmented).disabled(!state.isAdjusting)
-                Button(state.showSeam ? "查看全图" : "查看接缝") {
+                Button(state.showSeam ? L10n.t("Show Full Image", zh: "查看全图") : L10n.t("Show Seams", zh: "查看接缝")) {
                     state.showSeam.toggle()
                     refresh()
                 }.disabled(state.seamY == nil)
             }
             Text(state.warning ?? (state.isAdjusting
-                 ? "选择方向后，在亮区滚动或点下方开始。"
-                 : (state.isAutoScrolling ? "自动滚动中 · 鼠标移入本面板自动暂停" : "请按所选方向在亮区内缓慢滚动。")))
+                 ? L10n.t("Choose a direction and scroll inside the region, or start automatically.", zh: "选择方向后，在亮区滚动或点下方开始。")
+                 : (state.isAutoScrolling ? L10n.t("Auto-scrolling · Hover over this panel to pause", zh: "自动滚动中 · 鼠标移入本面板自动暂停") : L10n.t("Scroll slowly inside the region in the selected direction.", zh: "请按所选方向在亮区内缓慢滚动。"))))
                 .font(.system(size: 11))
                 .foregroundStyle(state.warning == nil ? Color.white.opacity(0.8) : Color.orange)
                 .lineLimit(3)
@@ -591,7 +591,7 @@ private struct ScrollControlHUDView: View {
             HStack(spacing: 6) {
                 if state.isAdjusting || state.warning != nil {
                     Button(action: onManualScroll) {
-                        Label(state.isAdjusting ? "手动滚动" : "手动续接", systemImage: "hand.draw")
+                        Label(state.isAdjusting ? L10n.t("Scroll Manually", zh: "手动滚动") : L10n.t("Resume Manually", zh: "手动续接"), systemImage: "hand.draw")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(maxWidth: .infinity)
                     }
@@ -601,7 +601,7 @@ private struct ScrollControlHUDView: View {
 
                 Button(action: onToggleAutoScroll) {
                     Label(
-                        state.isAutoScrolling ? "暂停滚动" : "自动滚动",
+                        state.isAutoScrolling ? L10n.t("Pause Scrolling", zh: "暂停滚动") : L10n.t("Auto-Scroll", zh: "自动滚动"),
                         systemImage: state.isAutoScrolling ? "pause.fill" : "arrow.down.circle.fill"
                     )
                     .font(.system(size: 12, weight: .semibold))
@@ -617,7 +617,7 @@ private struct ScrollControlHUDView: View {
             // 底部交付栏
             HStack(spacing: 6) {
                 Button(action: onCopy) {
-                    Label("复制", systemImage: "doc.on.doc")
+                    Label(L10n.t("Copy", zh: "复制"), systemImage: "doc.on.doc")
                         .font(.system(size: 11.5, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }
@@ -631,7 +631,7 @@ private struct ScrollControlHUDView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("贴图置顶")
+                .help(L10n.t("Pin on Screen", zh: "贴图置顶"))
 
                 Button(action: onBeautify) {
                     Image(systemName: "sparkles")
@@ -639,7 +639,7 @@ private struct ScrollControlHUDView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("美化套壳")
+                .help(L10n.t("Screenshot Studio", zh: "美化套壳"))
 
                 Button(action: onSave) {
                     Image(systemName: "square.and.arrow.down")
@@ -647,7 +647,7 @@ private struct ScrollControlHUDView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("保存到文件")
+                .help(L10n.t("Save to File", zh: "保存到文件"))
             }
         }
         .padding(12)
@@ -759,7 +759,7 @@ private final class ScrollDimMaskView: NSView {
                 ctx.strokeEllipse(in: hr)
             }
 
-            let tip = "拖拽边框微调滚动区域 · 滚轮或点右侧按钮即可开始"
+            let tip = L10n.t("Drag the edges to adjust the region. Scroll or use the buttons to start.", zh: "拖拽边框微调滚动区域 · 滚轮或点右侧按钮即可开始")
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
                 .foregroundColor: NSColor.white

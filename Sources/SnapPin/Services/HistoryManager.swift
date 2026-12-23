@@ -12,8 +12,8 @@ struct HistoryItem: Identifiable, Codable, Equatable {
 
         var badgeTitle: String {
             switch self {
-            case .screenshot: return "截图"
-            case .pin:        return "贴图"
+            case .screenshot: return L10n.t("Screenshot", zh: "截图")
+            case .pin:        return L10n.t("Pin Image", zh: "贴图")
             case .ocr:        return "OCR"
             }
         }
@@ -89,7 +89,7 @@ final class HistoryManager: ObservableObject {
             let saved = Self.writePNG(cgImage: cgImage, to: fileURL)
             if saved, let project {
                 do { try project.save(to: Self.projectURL(id, in: fileURL.deletingLastPathComponent())) }
-                catch { DispatchQueue.main.async { ToastHUD.shared.show("已保存成图，工程写入失败") } }
+                catch { DispatchQueue.main.async { ToastHUD.shared.show(L10n.t("Saved the image. Could not save the editable project.", zh: "已保存成图，工程写入失败")) } }
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.pending.removeValue(forKey: id) != nil else { return }

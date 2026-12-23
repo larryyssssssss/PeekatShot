@@ -58,7 +58,7 @@ final class RegionRecorderController {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else {
                     self.cleanup(removeTempFile: true)
-                    ToastHUD.shared.show("未找到对应显示器，无法录屏", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+                    ToastHUD.shared.show(L10n.t("Could not find the display to record", zh: "未找到对应显示器，无法录屏"), symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
                     return
                 }
                 let excluded = content.windows.filter { excludedWindowNumbers.contains(Int($0.windowID)) }
@@ -97,7 +97,7 @@ final class RegionRecorderController {
             } catch {
                 self.cleanup(removeTempFile: true)
                 SoundFeedback.play(.error)
-                ToastHUD.shared.show("启动录屏失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 2.5)
+                ToastHUD.shared.show(L10n.t("Could not start recording. \(error.localizedDescription)", zh: "启动录屏失败：\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 2.5)
             }
         }
     }
@@ -182,17 +182,17 @@ final class RegionRecorderController {
         label.textColor = .systemRed
         self.timeLabel = label
 
-        let pauseBtn = NSButton(title: "暂停", target: self, action: #selector(togglePause))
+        let pauseBtn = NSButton(title: L10n.t("Pause", zh: "暂停"), target: self, action: #selector(togglePause))
         pauseBtn.bezelStyle = .rounded
         self.pauseButton = pauseBtn
 
-        let gifBtn = NSButton(title: "导出 GIF", target: self, action: #selector(exportAsGIF))
+        let gifBtn = NSButton(title: L10n.t("Export GIF", zh: "导出 GIF"), target: self, action: #selector(exportAsGIF))
         gifBtn.bezelStyle = .rounded
 
-        let mp4Btn = NSButton(title: "导出 MP4", target: self, action: #selector(exportAsMP4))
+        let mp4Btn = NSButton(title: L10n.t("Export MP4", zh: "导出 MP4"), target: self, action: #selector(exportAsMP4))
         mp4Btn.bezelStyle = .rounded
 
-        let cancelBtn = NSButton(title: "取消", target: self, action: #selector(cancelRecording))
+        let cancelBtn = NSButton(title: L10n.t("Cancel", zh: "取消"), target: self, action: #selector(cancelRecording))
         cancelBtn.bezelStyle = .rounded
 
         let stack = NSStackView(views: [label, pauseBtn, gifBtn, mp4Btn, cancelBtn])
@@ -218,7 +218,7 @@ final class RegionRecorderController {
     @objc private func togglePause() {
         isPaused.toggle()
         streamWriter?.setPaused(isPaused)
-        pauseButton?.title = isPaused ? "继续" : "暂停"
+        pauseButton?.title = isPaused ? L10n.t("Resume", zh: "继续") : L10n.t("Pause", zh: "暂停")
         updateTimeLabel()
     }
 
@@ -230,7 +230,7 @@ final class RegionRecorderController {
             try? await activeStream?.stopCapture()
             await activeWriter?.cancel()
         }
-        ToastHUD.shared.show("已取消区域录屏", symbol: "xmark.circle", accent: .secondaryLabelColor)
+        ToastHUD.shared.show(L10n.t("Recording canceled", zh: "已取消区域录屏"), symbol: "xmark.circle", accent: .secondaryLabelColor)
     }
 
     @objc private func exportAsGIF() {
@@ -254,7 +254,7 @@ final class RegionRecorderController {
 
             guard wroteFrames > 0, FileManager.default.fileExists(atPath: tmpURL.path) else {
                 try? FileManager.default.removeItem(at: tmpURL)
-                ToastHUD.shared.show("录制时长过短，未生成文件", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+                ToastHUD.shared.show(L10n.t("The recording was too short to generate a file", zh: "录制时长过短，未生成文件"), symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
                 return
             }
 
@@ -264,7 +264,7 @@ final class RegionRecorderController {
             let defaultName = "SnapPin_Record_\(formatter.string(from: Date())).\(ext)"
 
             let panel = NSSavePanel()
-            panel.title = isGIF ? "导出高清 GIF 动图" : "导出高清 MP4 视频"
+            panel.title = isGIF ? L10n.t("Export GIF", zh: "导出高清 GIF 动图") : L10n.t("Export MP4", zh: "导出高清 MP4 视频")
             panel.nameFieldStringValue = defaultName
             panel.directoryURL = URL(fileURLWithPath: AppSettings.shared.defaultSaveDirectory)
             panel.canCreateDirectories = true
@@ -277,14 +277,14 @@ final class RegionRecorderController {
             }
 
             if isGIF {
-                ToastHUD.shared.show("正在从视频流编码高清 GIF...", symbol: "film", accent: .systemBlue, duration: 2.0)
+                ToastHUD.shared.show(L10n.t("Encoding GIF…", zh: "正在从视频流编码高清 GIF..."), symbol: "film", accent: .systemBlue, duration: 2.0)
             }
             do {
                 try await Self.exportRecording(source: tmpURL, destination: outURL, isGIF: isGIF)
                 Self.notifyExportSuccess(url: outURL)
             } catch {
                 SoundFeedback.play(.error)
-                ToastHUD.shared.show("导出失败，已在 Finder 中显示临时原片，请另存", symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 5)
+                ToastHUD.shared.show(L10n.t("Export failed. The original recording opened in Finder.", zh: "导出失败，已在 Finder 中显示临时原片，请另存"), symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 5)
                 NSWorkspace.shared.activateFileViewerSelecting([tmpURL])
             }
         }
@@ -323,7 +323,7 @@ final class RegionRecorderController {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([url as NSURL])
-        ToastHUD.shared.show("已导出 \(url.lastPathComponent)（文件已复制）", symbol: "checkmark.circle.fill", accent: .systemGreen, duration: 2.4)
+        ToastHUD.shared.show(L10n.t("Exported and copied \(url.lastPathComponent)", zh: "已导出 \(url.lastPathComponent)（文件已复制）"), symbol: "checkmark.circle.fill", accent: .systemGreen, duration: 2.4)
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
