@@ -29,7 +29,9 @@ if [[ "${APP_UNIVERSAL_BUILD:-0}" == "1" ]]; then
     done
     BIN_PATH="$BUILD_DIR/$EXEC_NAME-universal"
     xcrun lipo -create "${slices[@]}" -output "$BIN_PATH"
-    xcrun lipo "$BIN_PATH" -verify_arch arm64 x86_64
+    for architecture in arm64 x86_64; do
+        xcrun lipo "$BIN_PATH" -verify_arch "$architecture"
+    done
 else
     swift build -c release
     BIN_PATH="$(swift build -c release --show-bin-path)/$EXEC_NAME"
