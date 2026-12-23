@@ -18,8 +18,22 @@ echo "==> Building $APP_NAME v$VERSION..."
 
 echo "==> 1/4 编译 Release 二进制..."
 cd "$ROOT_DIR"
-swift build -c release
-BIN_PATH="$(swift build -c release --show-bin-path)/$EXEC_NAME"
+if [[ "${APP_UNIVERSAL_BUILD:-0}" == "1" ]]; then
+    mkdir -p "$BUILD_DIR"
+    slices=()
+    for architecture in arm64 x86_64; do
+        scratch_dir="$BUILD_DIR/swift-$architecture"
+        swift build -c release --arch "$architecture" --scratch-path "$scratch_dir"
+        slice_dir="$(swift build -c release --arch "$architecture" --scratch-path "$scratch_dir" --show-bin-path)"
+        slices+=("$slice_dir/$EXEC_NAME")
+    done
+    BIN_PATH="$BUILD_DIR/$EXEC_NAME-universal"
+    xcrun lipo -create "${slices[@]}" -output "$BIN_PATH"
+    xcrun lipo "$BIN_PATH" -verify_arch arm64 x86_64
+else
+    swift build -c release
+    BIN_PATH="$(swift build -c release --show-bin-path)/$EXEC_NAME"
+fi
 
 echo "==> 2/4 生成 Peekat 应用图标 ($APP_NAME.icns)..."
 rm -rf "$ICONSET_DIR" "$ICNS_PATH"

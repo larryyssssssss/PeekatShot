@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-and-release:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -47,6 +47,7 @@ jobs:
         shell: zsh {0}
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
+          APP_UNIVERSAL_BUILD: "1"
         run: |
           chmod +x scripts/build_app.sh scripts/build_dmg.sh
           ./scripts/build_app.sh
@@ -61,6 +62,7 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: PeekatShot ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             build/PeekatShot-${{ steps.meta.outputs.version }}-macOS.dmg
             build/PeekatShot-latest-macOS.dmg
