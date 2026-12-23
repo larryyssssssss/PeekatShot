@@ -122,9 +122,10 @@ private struct GeneralSettingsTab: View {
                     }
                 }
                 HStack {
-                    Text(L10n.t("Software Updates", zh: "版本更新"))
+                    let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.4"
+                    Text(L10n.t("Software Updates (v\(ver))", zh: "版本更新（v\(ver)）"))
                     Spacer()
-                    Button(L10n.t("Check for Updates...", zh: "检查更新...")) {
+                    Button(L10n.t("Check for Updates…", zh: "检查更新…")) {
                         UpdateCheckerService.shared.checkForUpdates(interactive: true)
                     }
                 }
@@ -140,30 +141,31 @@ private struct GeneralSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Toggle(L10n.t("Play subtle sound on copy, pin, or save", zh: "截屏复制/贴图/保存时播放轻柔提示音"), isOn: $settings.playFeedbackSound)
-                Toggle(L10n.t("Show Quick Access floating preview card after capture", zh: "截屏复制后在左下角显示快捷拖拽卡片（可直接拖进微信/飞书/网页）"), isOn: $settings.showQuickAccessOverlay)
-                Toggle(L10n.t("Keep editable capture projects (for re-editing annotations later)", zh: "保留可编辑工程（包含底图，便于后续二次修改标注）"), isOn: $keepEditableProjects)
-                    .onChange(of: keepEditableProjects) { _, enabled in
-                        EditableCapture.enabled = enabled
-                    }
+                Toggle(L10n.t("Play subtle sound on copy, pin, or save", zh: "截屏复制、贴图或保存时播放提示音"), isOn: $settings.playFeedbackSound)
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle(L10n.t("Show Quick Access floating preview after capture", zh: "截屏后在左下角显示快捷预览浮窗"), isOn: $settings.showQuickAccessOverlay)
+                    Text(L10n.t("Drag directly into Slack, WeChat, Feishu, or browsers within 5s.", zh: "5 秒内可直接拖进微信、飞书、浏览器或点击置顶。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            Section("保存与导出") {
+            Section(L10n.t("Save & Export", zh: "保存与导出")) {
                 HStack {
-                    Text("默认保存目录")
+                    Text(L10n.t("Default Save Folder", zh: "默认保存目录"))
                     Spacer()
-                    Text(settings.defaultSaveDirectory)
+                    Text((settings.defaultSaveDirectory as NSString).abbreviatingWithTildeInPath)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 250, alignment: .trailing)
-                    Button("选择...") {
+                    Button(L10n.t("Choose…", zh: "选择…")) {
                         pickSaveDirectory()
                     }
                 }
 
-                Picker("默认图片格式", selection: $settings.defaultSaveFormat) {
+                Picker(L10n.t("Default Image Format", zh: "默认图片格式"), selection: $settings.defaultSaveFormat) {
                     ForEach(ImageSaveFormat.allCases, id: \.self) { fmt in
                         Text(fmt.displayName).tag(fmt)
                     }
@@ -171,21 +173,31 @@ private struct GeneralSettingsTab: View {
 
                 if settings.defaultSaveFormat == .jpeg {
                     HStack {
-                        Text("JPEG 压缩质量")
+                        Text(L10n.t("JPEG Quality", zh: "JPEG 压缩质量"))
                         Slider(value: $settings.jpegQuality, in: 0.5...1.0, step: 0.05)
                         Text("\(Int((settings.jpegQuality * 100).rounded()))%")
                             .monospacedDigit()
                             .frame(width: 38, alignment: .trailing)
                     }
                 }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle(L10n.t("Keep editable capture projects", zh: "保留可编辑工程"), isOn: $keepEditableProjects)
+                        .onChange(of: keepEditableProjects) { _, enabled in
+                            EditableCapture.enabled = enabled
+                        }
+                    Text(L10n.t("Stores original base image alongside annotations for re-editing later.", zh: "同时保留底图与标注层，便于后续二次修改。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            Section("截图历史") {
-                Picker("本地历史最大保留条数", selection: $settings.maxHistoryCount) {
-                    Text("20 条").tag(20)
-                    Text("50 条").tag(50)
-                    Text("100 条").tag(100)
-                    Text("200 条").tag(200)
+            Section(L10n.t("Capture History", zh: "截图历史")) {
+                Picker(L10n.t("Maximum Local History Items", zh: "本地历史最大保留条数"), selection: $settings.maxHistoryCount) {
+                    Text(L10n.t("20 items", zh: "20 条")).tag(20)
+                    Text(L10n.t("50 items", zh: "50 条")).tag(50)
+                    Text(L10n.t("100 items", zh: "100 条")).tag(100)
+                    Text(L10n.t("200 items", zh: "200 条")).tag(200)
                 }
                 .onChange(of: settings.maxHistoryCount) { _, _ in
                     HistoryManager.shared.pruneIfNeeded()
@@ -195,6 +207,7 @@ private struct GeneralSettingsTab: View {
         .formStyle(.grouped)
         .onAppear {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            keepEditableProjects = EditableCapture.enabled
         }
     }
 
@@ -202,14 +215,17 @@ private struct GeneralSettingsTab: View {
         do {
             if enabled {
                 try SMAppService.mainApp.register()
-                loginStatusMessage = "已注册为开机登录项。"
+                loginStatusMessage = L10n.t("Registered as a macOS login item.", zh: "已注册为开机登录项。")
             } else {
                 try SMAppService.mainApp.unregister()
-                loginStatusMessage = "已取消开机自启。"
+                loginStatusMessage = L10n.t("Removed from macOS login items.", zh: "已取消开机自启。")
             }
         } catch {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
-            loginStatusMessage = "开机自启需将 SnapPin.app 放入「应用程序」文件夹后生效（\(error.localizedDescription)）。"
+            loginStatusMessage = L10n.t(
+                "Move PeekatShot.app into Applications to enable launch at login (\(error.localizedDescription)).",
+                zh: "开机自启需将 PeekatShot.app 放入「应用程序」文件夹后生效（\(error.localizedDescription)）。"
+            )
         }
     }
 

@@ -15,9 +15,9 @@ public enum ImageSaveFormat: String, CaseIterable, Codable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .png:  return "PNG（无损）"
-        case .jpeg: return "JPEG（更小体积）"
-        case .tiff: return "TIFF（高质量）"
+        case .png:  return L10n.t("PNG (Lossless)", zh: "PNG（无损）")
+        case .jpeg: return L10n.t("JPEG (Smaller Size)", zh: "JPEG（更小体积）")
+        case .tiff: return L10n.t("TIFF (High Quality)", zh: "TIFF（高质量）")
         }
     }
 }
