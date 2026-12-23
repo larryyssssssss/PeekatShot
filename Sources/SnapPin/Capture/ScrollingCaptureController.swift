@@ -35,7 +35,11 @@ final class ScrollingCaptureController {
     private var frameCount: Int = 0
     private let panelState = ScrollControlPanelState()
 
-    private let latestFrameBox = LatestFrameBox()
+    private var latestFrameBox = LatestFrameBox()
+
+    private var privateSession = false
+    private var lastFrame: CGImage?
+    private var waitingTicks = 0
 
     private init() {}
 
@@ -55,6 +59,7 @@ final class ScrollingCaptureController {
     func beginSession(displayCapture: DisplayCapture, localRect: CGRect) {
         stopAndCleanup()
 
+        privateSession = CapturePrivacy.enabled
         initialCapture = displayCapture
         targetScreenFrame = displayCapture.screenFrame
         targetLocalRect = localRect
@@ -87,7 +92,7 @@ final class ScrollingCaptureController {
             imagePixelWidth: capture.cgImage.width,
             imagePixelHeight: capture.cgImage.height
         )
-        guard pixelRect.width >= 16, pixelRect.height >= 16,
+        guard pixelRect.width >= 16, pixelRect.height >= 40,
               let crop = capture.cgImage.cropping(to: pixelRect)
         else { return false }
         stitchedImage = crop
@@ -106,6 +111,7 @@ final class ScrollingCaptureController {
         idleTickCount = 0
         latestFrameBox.clear()
 
+        lastFrame = initialImg
         overlayView?.isAdjusting = false
         overlayView?.needsDisplay = true
         overlayWindow?.ignoresMouseEvents = true
@@ -138,7 +144,7 @@ final class ScrollingCaptureController {
             guard let self else { return }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else { return }
+                guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else { throw CocoaError(.fileNoSuchFile) }
                 let excluded = content.windows.filter { excludedIDs.contains(Int($0.windowID)) }
                 let filter = SCContentFilter(display: scDisplay, excludingWindows: excluded)
 
@@ -160,9 +166,15 @@ final class ScrollingCaptureController {
                 try scStream.addStreamOutput(output, type: .screen, sampleHandlerQueue: q)
                 try await scStream.startCapture()
 
+                guard self.latestFrameBox === frameBox else {
+                    try? await scStream.stopCapture()
+                    return
+                }
                 self.streamOutput = output
                 self.stream = scStream
             } catch {
+                guard self.latestFrameBox === frameBox else { return }
+                self.pause("采集启动失败，请重新框选。")
                 ToastHUD.shared.show("滚动采集流启动失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
             }
         }
@@ -208,7 +220,7 @@ final class ScrollingCaptureController {
 
     private func showControlPanel(beside targetGlobalRect: CGRect, screenFrame: CGRect) {
         let panelW: CGFloat = 258
-        let panelH: CGFloat = 342
+        let panelH: CGFloat = 405
 
         var x = targetGlobalRect.maxX + 14
         if x + panelW > screenFrame.maxX - 10 {
@@ -221,8 +233,13 @@ final class ScrollingCaptureController {
 
         let hosting = NSHostingController(rootView: ScrollControlHUDView(
             state: panelState,
-            onManualScroll: { [weak self] in self?.lockRegionAndStartCapture(autoScroll: false) },
+            onManualScroll: { [weak self] in
+                guard let self else { return }
+                if self.isAdjusting { self.lockRegionAndStartCapture(autoScroll: false) }
+                else { self.panelState.warning = nil; self.waitingTicks = 0 }
+            },
             onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
+            refresh: { [weak self] in self?.updateControlUI() },
             onCopy: { [weak self] in self?.finishCopy() },
             onPin: { [weak self] in self?.finishPin() },
             onBeautify: { [weak self] in self?.finishBeautify() },
@@ -251,43 +268,61 @@ final class ScrollingCaptureController {
         controlWindow = panel
     }
 
+    private func pause(_ reason: String) {
+        isAutoScrolling = false
+        panelState.warning = reason
+        updateControlUI()
+    }
+
     private func performStitchTick() {
-        guard !isAdjusting, !isStitching, let currentBase = stitchedImage else { return }
-
-        if isAutoScrolling {
-            sendSyntheticScrollDown()
+        guard !isAdjusting, !isStitching, panelState.warning == nil,
+              let currentBase = stitchedImage else { return }
+        guard let nextFrame = latestFrameBox.takeLatest() else {
+            // 静止页面可能没有新帧，不能把无输出判定为触底。
+            waitingTicks += 1
+            if isAutoScrolling && waitingTicks >= 8 {
+                pause("未收到新画面，请检查滚动区域或手动续接。")
+            }
+            return
         }
-
-        guard let nextFrame = latestFrameBox.takeLatest() else { return }
+        waitingTicks = 0
         isStitching = true
-
+        let box = latestFrameBox, old = lastFrame, direction = panelState.direction
         Task { [weak self] in
-            let stitched = await Task.detached(priority: .userInitiated) {
-                ImageStitcher.appendVertically(base: currentBase, nextFrame: nextFrame)
+            let outcome = await Task.detached(priority: .userInitiated) {
+                ImageStitcher.stitch(base: currentBase, nextFrame: nextFrame, previous: old, direction: direction)
             }.value
-
-            await MainActor.run {
-                guard let self else { return }
-                self.isStitching = false
-                guard self.isActive else { return }
-                if let res = stitched {
-                    self.stitchedImage = res.image
-                    self.frameCount += 1
-                    self.idleTickCount = 0
-                    self.updateControlUI()
-                } else if self.isAutoScrolling {
+            guard let self, self.latestFrameBox === box else { return }
+            self.isStitching = false
+            switch outcome {
+            case .joined(let result):
+                self.stitchedImage = result.image
+                self.lastFrame = nextFrame
+                self.frameCount += 1
+                self.idleTickCount = 0
+                self.panelState.seamY = result.seamY
+                self.updateControlUI()
+            case .unchanged:
+                if self.isAutoScrolling {
                     self.idleTickCount += 1
                     if self.idleTickCount >= 6 {
-                        self.isAutoScrolling = false
-                        self.updateControlUI()
-                        ToastHUD.shared.show("已滚动到底部，自动停止", symbol: "checkmark.circle", accent: .systemGreen)
+                        self.pause("画面未变化，请检查是否到达边界。")
                     }
                 }
+            case .unmatched:
+                self.pause("接缝未匹配。请退回到与预览重叠的位置，再点手动续接。")
+            case .invalidSize:
+                self.pause("画面尺寸变化，请保存已有部分并重新框选。")
+            case .limit:
+                self.pause("已达 24,000 像素或面积上限，请分段保存。")
+            case .renderFailed:
+                self.pause("图像处理失败，已保留上次结果，可重试。")
             }
+            if self.isAutoScrolling { self.sendSyntheticScroll() }
         }
     }
 
-    private func sendSyntheticScrollDown() {
+    private func sendSyntheticScroll() {
         let mouseAppKit = NSEvent.mouseLocation
         if let ctrlFrame = controlWindow?.frame, ctrlFrame.insetBy(dx: -12, dy: -12).contains(mouseAppKit) {
             isAutoScrolling = false
@@ -302,7 +337,7 @@ final class ScrollingCaptureController {
             screenAppKitFrame: targetScreenFrame,
             primaryScreenHeight: primaryH
         )
-        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -140, wheel2: 0, wheel3: 0) {
+        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: (panelState.direction == .up ? 1 : -1) * Int32(min(140, max(1, targetLocalRect.height / 3))), wheel2: 0, wheel3: 0) {
             scrollEvt.location = quartzPt
             scrollEvt.post(tap: .cghidEventTap)
         }
@@ -314,7 +349,13 @@ final class ScrollingCaptureController {
         panelState.isAutoScrolling = isAutoScrolling
         panelState.frameCount = frameCount
         panelState.pixelSizeText = "\(img.width) × \(img.height) px"
-        panelState.previewImage = NSImage(cgImage: img, size: NSSize(width: 226, height: 130))
+        let isSeam = panelState.showSeam && panelState.seamY != nil
+        let preview: CGImage
+        if isSeam, let seam = panelState.seamY {
+            let half = min(min(seam, img.height - seam), max(20, img.width / 4))
+            preview = img.cropping(to: CGRect(x: 0, y: seam - half, width: img.width, height: 2 * half)) ?? img
+        } else { preview = img }
+        panelState.previewImage = NSImage(cgImage: preview, size: NSSize(width: preview.width, height: preview.height))
     }
 
     private func toggleAutoScroll() {
@@ -341,6 +382,8 @@ final class ScrollingCaptureController {
     }
 
     private func startAutoScrollInternal() {
+        panelState.warning = nil
+        waitingTicks = 0
         isAutoScrolling = true
         idleTickCount = 0
         let primaryH = NSScreen.screens.first?.frame.height ?? targetScreenFrame.height
@@ -351,13 +394,14 @@ final class ScrollingCaptureController {
             primaryScreenHeight: primaryH
         )
         CGWarpMouseCursorPosition(quartzPt)
+        if stream != nil { sendSyntheticScroll() }
     }
 
     private func promptAccessibilityForAutoScroll() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "「自动向下滚动」需要辅助功能权限"
-        alert.informativeText = "发送自动滚轮事件需要系统「辅助功能」权限；你现在也可以直接点「手动滚动」用鼠标/触控板手动向下滚动（无需权限）。"
+        alert.messageText = "「自动滚动」需要辅助功能权限"
+        alert.informativeText = "发送自动滚轮事件需要系统「辅助功能」权限；你现在也可以直接点「手动滚动」用鼠标/触控板手动滚动（无需权限）。"
         alert.addButton(withTitle: "去开启辅助功能")
         alert.addButton(withTitle: "改为手动滚动")
         NSApp.activate(ignoringOtherApps: true)
@@ -371,6 +415,7 @@ final class ScrollingCaptureController {
 
     private func finishCopy() {
         guard let img = stitchedImage else { stopAndCleanup(); return }
+        if privateSession { CapturePrivacy.mark(img) }
         stopAndCleanup()
         CaptureCoordinator.copyImageToPasteboard(img)
         let recorded = HistoryManager.shared.record(cgImage: img, source: .screenshot)
@@ -385,6 +430,7 @@ final class ScrollingCaptureController {
 
     private func finishPin() {
         guard let img = stitchedImage else { stopAndCleanup(); return }
+        if privateSession { CapturePrivacy.mark(img) }
         stopAndCleanup()
         HistoryManager.shared.record(cgImage: img, source: .pin)
         PinManager.shared.pin(cgImage: img)
@@ -393,6 +439,7 @@ final class ScrollingCaptureController {
 
     private func finishBeautify() {
         guard let img = stitchedImage else { stopAndCleanup(); return }
+        if privateSession { CapturePrivacy.mark(img) }
         stopAndCleanup()
         HistoryManager.shared.record(cgImage: img, source: .screenshot)
         BeautifyWindowController.shared.present(cgImage: img)
@@ -400,9 +447,11 @@ final class ScrollingCaptureController {
 
     private func finishSave() {
         guard let img = stitchedImage else { stopAndCleanup(); return }
+        if privateSession { CapturePrivacy.mark(img) }
         stopAndCleanup()
-        HistoryManager.shared.record(cgImage: img, source: .screenshot)
-        CaptureCoordinator.presentSavePanel(for: img)
+        if CaptureCoordinator.presentSavePanel(for: img) {
+            HistoryManager.shared.record(cgImage: img, source: .screenshot)
+        }
     }
 
     private func cancelSession() {
@@ -422,6 +471,14 @@ final class ScrollingCaptureController {
         isAutoScrolling = false
         isStitching = false
         initialCapture = nil
+        lastFrame = nil
+        latestFrameBox = LatestFrameBox()
+        waitingTicks = 0
+        panelState.warning = nil
+        panelState.seamY = nil
+        panelState.previewImage = nil
+        panelState.direction = .down
+        panelState.showSeam = false
         latestFrameBox.clear()
         overlayWindow?.orderOut(nil)
         overlayWindow?.close()
@@ -440,6 +497,10 @@ private final class ScrollControlPanelState: ObservableObject {
     @Published var isAutoScrolling: Bool = false
     @Published var frameCount: Int = 1
     @Published var pixelSizeText: String = ""
+    @Published var warning: String?
+    @Published var direction = ImageStitcher.Direction.down
+    @Published var seamY: Int?
+    @Published var showSeam = false
     @Published var previewImage: NSImage?
 }
 
@@ -448,6 +509,7 @@ private struct ScrollControlHUDView: View {
     @ObservedObject var state: ScrollControlPanelState
     let onManualScroll: () -> Void
     let onToggleAutoScroll: () -> Void
+    let refresh: () -> Void
     let onCopy: () -> Void
     let onPin: () -> Void
     let onBeautify: () -> Void
@@ -507,20 +569,29 @@ private struct ScrollControlHUDView: View {
             .frame(height: 132)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
 
-            // 精简一步提示
-            Text(state.isAdjusting
-                 ? "拖拽亮区边框可微调；直接滚轮或点下方开始"
-                 : (state.isAutoScrolling ? "自动滚动中 · 鼠标移入本面板自动暂停" : "在亮区内向下滚动即可持续拼接"))
+            HStack {
+                Picker("方向", selection: $state.direction) {
+                    Text("向下").tag(ImageStitcher.Direction.down)
+                    Text("向上").tag(ImageStitcher.Direction.up)
+                }.labelsHidden().pickerStyle(.segmented).disabled(!state.isAdjusting)
+                Button(state.showSeam ? "查看全图" : "查看接缝") {
+                    state.showSeam.toggle()
+                    refresh()
+                }.disabled(state.seamY == nil)
+            }
+            Text(state.warning ?? (state.isAdjusting
+                 ? "选择方向后，在亮区滚动或点下方开始。"
+                 : (state.isAutoScrolling ? "自动滚动中 · 鼠标移入本面板自动暂停" : "请按所选方向在亮区内缓慢滚动。")))
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.74))
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(state.warning == nil ? Color.white.opacity(0.8) : Color.orange)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
 
             // 主操作区（清晰主次按钮）
             HStack(spacing: 6) {
-                if state.isAdjusting {
+                if state.isAdjusting || state.warning != nil {
                     Button(action: onManualScroll) {
-                        Label("手动滚动", systemImage: "hand.draw")
+                        Label(state.isAdjusting ? "手动滚动" : "手动续接", systemImage: "hand.draw")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(maxWidth: .infinity)
                     }
@@ -530,7 +601,7 @@ private struct ScrollControlHUDView: View {
 
                 Button(action: onToggleAutoScroll) {
                     Label(
-                        state.isAutoScrolling ? "暂停滚动" : "自动向下滚动",
+                        state.isAutoScrolling ? "暂停滚动" : "自动滚动",
                         systemImage: state.isAutoScrolling ? "pause.fill" : "arrow.down.circle.fill"
                     )
                     .font(.system(size: 12, weight: .semibold))
@@ -580,7 +651,7 @@ private struct ScrollControlHUDView: View {
             }
         }
         .padding(12)
-        .frame(width: 258, height: 342)
+        .frame(width: 258, height: 405)
         .background(
             ScrollHUDVisualEffect()
                 .overlay(SnapPinTheme.hudBackdropOverlay)

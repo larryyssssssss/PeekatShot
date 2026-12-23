@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import SnapPinCore
 
 /// 截图历史回溯窗口控制器
 @MainActor
@@ -11,6 +12,8 @@ final class HistoryWindowController {
 
     private init() {}
 
+    func hideForCapture() { window?.orderOut(nil) }
+
     func show() {
         if let existing = window {
             existing.makeKeyAndOrderFront(nil)
@@ -20,7 +23,7 @@ final class HistoryWindowController {
 
         let hosting = NSHostingController(rootView: HistoryExplorerView().tint(SnapPinTheme.accent))
         let win = NSWindow(contentViewController: hosting)
-        win.title = "SnapPin · 截图历史回溯"
+        win.title = "PeekatShot · 截图历史回溯"
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 820, height: 540))
         win.minSize = NSSize(width: 640, height: 420)
@@ -37,7 +40,7 @@ final class HistoryWindowController {
 private struct HistoryExplorerView: View {
     @ObservedObject private var manager = HistoryManager.shared
     @State private var searchText: String = ""
-    @State private var selectedID: UUID?
+    @State private var selectedIDs: Set<UUID> = []
     @State private var showClearConfirm = false
 
     private var filteredItems: [HistoryItem] {
@@ -52,7 +55,7 @@ private struct HistoryExplorerView: View {
     }
 
     private var selectedItem: HistoryItem? {
-        if let id = selectedID, let found = filteredItems.first(where: { $0.id == id }) {
+        if let found = filteredItems.first(where: { selectedIDs.contains($0.id) }) {
             return found
         }
         return filteredItems.first
@@ -76,6 +79,12 @@ private struct HistoryExplorerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                Button {
+                    CollageController.shared.show(items: Array(filteredItems.filter { selectedIDs.contains($0.id) }.reversed()))
+                } label: {
+                    Label(L10n.t("Collage", zh: "拼图"), systemImage: "rectangle.on.rectangle")
+                }
+                .help("按住 ⌘ 或 ⇧ 多选，再加入拼图")
                 Button(role: .destructive) {
                     showClearConfirm = true
                 } label: {
@@ -95,7 +104,7 @@ private struct HistoryExplorerView: View {
                     Text(manager.items.isEmpty ? "还没有截图历史" : "没有匹配的历史记录")
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                    Text("每次复制、保存、贴图或 OCR 都会自动归档到这里，方便随时回溯。")
+                    Text("关闭无痕模式后，截图可在这里回看。")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -103,13 +112,11 @@ private struct HistoryExplorerView: View {
             } else {
                 HSplitView {
                     // 左侧缩略图列表
-                    List(filteredItems, selection: $selectedID) { item in
+                    List(filteredItems, selection: $selectedIDs) { item in
                         HistoryRowView(item: item)
                             .tag(item.id)
                             .contentShape(Rectangle())
-                            .onTapGesture {
-                                selectedID = item.id
-                            }
+
                     }
                     .listStyle(.inset)
                     .frame(minWidth: 250, idealWidth: 280, maxWidth: 340)
@@ -125,7 +132,7 @@ private struct HistoryExplorerView: View {
         .confirmationDialog("确定清空全部截图历史吗？", isPresented: $showClearConfirm, titleVisibility: .visible) {
             Button("清空全部", role: .destructive) {
                 manager.clearAll()
-                selectedID = nil
+                selectedIDs.removeAll()
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -243,7 +250,12 @@ private struct HistoryDetailPane: View {
 
             Divider()
 
-            // 操作按钮栏
+            HStack {
+                Button(L10n.t("Continue editing", zh: "继续编辑")) { ProjectEditor.open(item: item) }
+                Spacer()
+                Text("⌘ / ⇧ 多选后可拼图").font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal, 14).padding(.top, 8)
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 Button {
                     if let cg = HistoryManager.shared.loadCGImage(for: item) {
@@ -316,6 +328,7 @@ private struct HistoryDetailPane: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+            }
         }
     }
 }

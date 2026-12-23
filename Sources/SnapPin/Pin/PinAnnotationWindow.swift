@@ -5,11 +5,13 @@ import SnapPinCore
 /// 贴图二次标注编辑器：直接在已置顶的贴图上进行全套矢量标注（矩形/椭圆/箭头/画笔/荧光笔/马赛克/聚光灯/文字/序号/标尺），
 /// 确认后直接无损合成回原贴图浮窗
 @MainActor
-final class PinAnnotationWindowController: NSWindowController {
+final class PinAnnotationWindowController: NSWindowController, NSWindowDelegate {
+    private static var active: [ObjectIdentifier: PinAnnotationWindowController] = [:]
+    func windowWillClose(_ notification: Notification) { Self.active.removeValue(forKey: ObjectIdentifier(self)) }
     private let sourceCGImage: CGImage
     private let onCommit: (CGImage) -> Void
 
-    init(cgImage: CGImage, anchorFrame: CGRect, onCommit: @escaping (CGImage) -> Void) {
+    init(cgImage: CGImage, anchorFrame: CGRect, items: [AnnotationItem] = [], standalone: Bool = false, original: URL? = nil, onCommit: @escaping (CGImage) -> Void) {
         self.sourceCGImage = cgImage
         self.onCommit = onCommit
 
@@ -32,6 +34,9 @@ final class PinAnnotationWindowController: NSWindowController {
             defer: false
         )
         panel.title = "贴图二次标注（完成后将直接更新原贴图）"
+        if standalone {
+            panel.title = "编辑副本 · 拖动标注，双击改字，Delete 删除，回车复制 · 按住 ⌥ 可叠画"
+        }
         panel.level = .floating + 1
         panel.isReleasedWhenClosed = false
         panel.minSize = NSSize(width: minW, height: 260)
@@ -41,6 +46,7 @@ final class PinAnnotationWindowController: NSWindowController {
         let editor = PinAnnotationEditorView(
             frame: NSRect(origin: .zero, size: winFrame.size),
             cgImage: cgImage,
+            items: items, standalone: standalone,
             onCommit: { [weak self] rendered in
                 self?.close()
                 onCommit(rendered)
@@ -50,7 +56,11 @@ final class PinAnnotationWindowController: NSWindowController {
             }
         )
         editor.autoresizingMask = [.width, .height]
+        editor.original = original
+        panel.delegate = self
+        Self.active[ObjectIdentifier(self)] = self
         panel.contentView = editor
+        panel.initialFirstResponder = editor
     }
 
     @available(*, unavailable)
@@ -64,7 +74,13 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     private let onCommit: (CGImage) -> Void
     private let onCancel: () -> Void
 
-    private let document = AnnotationDocument()
+    private let document: AnnotationDocument
+    var original: URL?
+    private let standalone: Bool
+    private var selected: UUID?
+    private var dragOrigin: CGPoint?
+    private var hasMoved = false
+    private var editing: UUID?
     private var activeTool: AnnotationTool = .arrow
     private var activeColor: RGBAColor = RGBAColor(r: 255, g: 59, b: 48)
     private var toolColors: [AnnotationTool: RGBAColor] = [
@@ -86,12 +102,15 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     init(
         frame: NSRect,
         cgImage: CGImage,
+        items: [AnnotationItem], standalone: Bool,
         onCommit: @escaping (CGImage) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.sourceCGImage = cgImage
         self.sourceNSImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         self.onCommit = onCommit
+        self.document = AnnotationDocument(items: items)
+        self.standalone = standalone
         self.onCancel = onCancel
         super.init(frame: frame)
         setupToolbar()
@@ -156,10 +175,19 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
                     BeautifyWindowController.shared.present(cgImage: img)
                 }
             },
-            onPin: { [weak self] in self?.commitAndClose() },
+            onPin: { [weak self] in
+                guard let self else { return }
+                if self.standalone, let img = self.exportAnnotatedImage() {
+                    HistoryManager.shared.record(cgImage: img, source: .pin)
+                    PinManager.shared.pin(cgImage: img)
+                    self.onCancel()
+                } else { self.commitAndClose() }
+            },
             onSave: { [weak self] in
                 if let img = self?.exportAnnotatedImage() {
-                    CaptureCoordinator.presentSavePanel(for: img)
+                    if CaptureCoordinator.presentSavePanel(for: img, protecting: self?.original), self?.standalone == true {
+                        HistoryManager.shared.record(cgImage: img, source: .screenshot)
+                    }
                 }
             },
             onCancel: { [weak self] in self?.onCancel() },
@@ -204,7 +232,27 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         }
 
         let r = imageDisplayRect
-        guard r.contains(pt), activeTool != .select else { return }
+        guard r.contains(pt) else { return }
+        window?.makeFirstResponder(self)
+        let local = viewPointToImageLocal(pt)
+        selected = nil
+        needsDisplay = true
+        if !event.modifierFlags.contains(.option),
+           let id = document.hitTestTopmost(at: local), let hit = document.item(withID: id) {
+            selected = id
+            if event.clickCount >= 2, hit.tool == .text {
+                beginTextEditing(at: CGPoint(x: r.minX + hit.startPoint.x / imageToViewScale,
+                                             y: r.minY + hit.startPoint.y / imageToViewScale))
+                editing = id
+                inlineTextView?.string = hit.text
+                inlineTextView?.selectAll(nil)
+            } else {
+                dragOrigin = local
+                hasMoved = false
+            }
+            return
+        }
+        guard activeTool != .select else { return }
 
         if activeTool == .text {
             beginTextEditing(at: pt)
@@ -229,6 +277,15 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let id = selected, let origin = dragOrigin {
+            let pt = viewPointToImageLocal(convert(event.locationInWindow, from: nil))
+            if !hasMoved { document.beginMutatingItem(); hasMoved = true }
+            document.translateItem(id: id, dx: pt.x - origin.x, dy: pt.y - origin.y)
+            dragOrigin = pt
+            toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+            needsDisplay = true
+            return
+        }
         guard var draft = draftItem else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let imgPt = viewPointToImageLocal(pt)
@@ -264,6 +321,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        dragOrigin = nil
         guard var draft = draftItem else { return }
         draftItem = nil
         let valid = (draft.tool == .stepNumber) || (draft.tool == .pen || draft.tool == .highlighter)
@@ -286,6 +344,14 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = (event.charactersIgnoringModifiers ?? "").lowercased()
+        if [51,117].contains(event.keyCode), let id = selected {
+            document.remove(id: id)
+            selected = nil
+            toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+            toolbarView.updateNextStepNumber(document.nextStepNumber)
+            needsDisplay = true
+            return
+        }
         if event.keyCode == 53 { onCancel(); return }
         if event.keyCode == 36 || event.keyCode == 76 { commitAndClose(); return }
         if mods.contains(.command) && chars == "z" {
@@ -323,6 +389,16 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         inlineTextView = nil
         window?.makeFirstResponder(self)
 
+        if let id = editing {
+            editing = nil
+            if commit {
+                if content.isEmpty { document.remove(id: id) }
+                else { document.updateText(id: id, text: content) }
+                toolbarView.updateUndoRedo(canUndo: document.canUndo, canRedo: document.canRedo)
+                needsDisplay = true
+            }
+            return
+        }
         if commit && !content.isEmpty {
             let item = AnnotationItem(
                 tool: .text,
@@ -354,10 +430,10 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
 
     private func exportAnnotatedImage() -> CGImage? {
         endTextEditing(commit: true)
-        return AnnotationRenderer.exportCompositeImage(
-            sourceImage: sourceCGImage,
-            cropLocalRect: CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height),
-            scaleFactor: 1.0,
+        return EditableCapture.render(
+            source: sourceCGImage,
+            crop: CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height),
+            scale: 1.0,
             items: document.items
         )
     }
@@ -405,6 +481,12 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             imageScale: 1.0,
             canvasBounds: CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height)
         )
+        if let id = selected, let item = document.item(withID: id) {
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+            ctx.setLineWidth(imageToViewScale)
+            ctx.setLineDash(phase: 0, lengths: [4 * imageToViewScale, 3 * imageToViewScale])
+            ctx.stroke(item.boundingRect.insetBy(dx: -3, dy: -3))
+        }
         ctx.restoreGState()
     }
 }

@@ -16,18 +16,27 @@ final class AIChatWindowController {
 
     private var panel: NSPanel?
     private var autoCloseWorkItem: DispatchWorkItem?
-    private let viewModel = AIChatViewModel()
+    private var viewModel = AIChatViewModel()
+
+    private func chooseStore(privateMode: Bool) {
+        guard privateMode != viewModel.store.ephemeral else { return }
+        dismiss()
+        panel = nil
+        viewModel = AIChatViewModel(store: privateMode ? AIChatSessionStore(ephemeral: true) : .shared)
+    }
 
     private init() {}
 
     /// 从截屏或贴图触发「向 AI 提问」：自动按 5 分钟规则决定延续上次会话还是开新会话
     func askWithImage(_ cgImage: CGImage) {
+        chooseStore(privateMode: CapturePrivacy.isPrivate(cgImage))
         viewModel.prepareWithNewCapture(cgImage: cgImage)
         presentPanel(expandSidebar: false)
     }
 
     /// 从菜单栏直接打开「AI 识图会话清单」查看历史记录
     func showHistoryList() {
+        chooseStore(privateMode: CapturePrivacy.enabled)
         viewModel.ensureActiveSessionForHistory()
         presentPanel(expandSidebar: true)
     }
@@ -36,6 +45,7 @@ final class AIChatWindowController {
         autoCloseWorkItem?.cancel()
         autoCloseWorkItem = nil
         panel?.orderOut(nil)
+        if viewModel.store.ephemeral { panel = nil; viewModel = AIChatViewModel() }
     }
 
     func resetAutoCloseTimer() {
@@ -81,6 +91,7 @@ final class AIChatWindowController {
 
         let hosting = NSHostingController(rootView: AIChatFloatingView(
             viewModel: viewModel,
+            store: viewModel.store,
             onUserActivity: { [weak self] in
                 self?.resetAutoCloseTimer()
             },
@@ -153,7 +164,7 @@ final class AIChatViewModel: ObservableObject {
     @Published var showSidebar: Bool = false
     @Published var sessionNotice: String = ""
 
-    private let store: AIChatSessionStore
+    fileprivate let store: AIChatSessionStore
     private var analysisTask: Task<Void, Never>?
 
     init(store: AIChatSessionStore? = nil) {
@@ -295,7 +306,7 @@ final class AIChatViewModel: ObservableObject {
                 let reply = try await AIVisionChatService.sendConversation(
                     messages: historySnapshot,
                     imageBase64Loader: { fn in
-                        AIChatSessionStore.shared.loadAttachmentBase64(fileName: fn)
+                        self.store.loadAttachmentBase64(fileName: fn)
                     }
                 )
                 let assistantMsg = AIChatMessage(role: .assistant, text: reply.content)
@@ -309,7 +320,7 @@ final class AIChatViewModel: ObservableObject {
 
 private struct AIChatFloatingView: View {
     @ObservedObject var viewModel: AIChatViewModel
-    @ObservedObject private var store = AIChatSessionStore.shared
+    @ObservedObject var store: AIChatSessionStore
     let onUserActivity: () -> Void
     let onSidebarToggled: (Bool) -> Void
     let onOpenModelSettings: () -> Void
@@ -329,6 +340,7 @@ private struct AIChatFloatingView: View {
             // 右侧主对话区
             VStack(spacing: 0) {
                 headerBar
+                if store.ephemeral { Text("无痕会话 · 发送后内容仍会交给所选模型").font(.caption) }
                 Divider()
                 messagesArea
                 Divider()

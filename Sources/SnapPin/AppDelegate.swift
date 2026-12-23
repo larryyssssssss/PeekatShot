@@ -95,6 +95,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(actionStartCapture)
         ))
 
+        let privacy = makeMenuItem(title: L10n.t("Private mode · no history", zh: "无痕模式 · 不留历史"), shortcutHint: nil, symbol: "eye.slash", action: #selector(togglePrivacy))
+        privacy.state = CapturePrivacy.enabled ? .on : .off
+        privacy.toolTip = "本次运行有效。剪贴板、主动保存和云端请求仍由你控制。"
+        menu.addItem(privacy)
+        let projects = makeMenuItem(title: L10n.t("Keep editable projects", zh: "保留可编辑工程（包含底图）"), shortcutHint: nil, symbol: "square.stack.3d.up", action: #selector(toggleProjects))
+        projects.state = EditableCapture.enabled ? .on : .off
+        projects.toolTip = "工程随历史清理。打码和更早的标注会固化，其他遮盖可移除，请用马赛克保护隐私。"
+        menu.addItem(projects)
+        menu.addItem(makeMenuItem(title: L10n.t("Edit image…", zh: "打开图片编辑…"), shortcutHint: nil, symbol: "photo", action: #selector(editImage)))
+        menu.addItem(makeMenuItem(title: L10n.t("Edit clipboard image", zh: "编辑剪贴板图片"), shortcutHint: nil, symbol: "doc.on.clipboard", action: #selector(editClipboard)))
+        menu.addItem(makeMenuItem(title: L10n.t("Recent captures", zh: "最近截图"), shortcutHint: hotKeys[.recentHistory]?.displayString, symbol: "clock", action: #selector(recent)))
+        menu.addItem(makeMenuItem(title: L10n.t("Combine images…", zh: "连续截图与拼图…"), shortcutHint: nil, symbol: "rectangle.split.2x1", action: #selector(collage)))
         let delayMenu = NSMenu()
         delayMenu.addItem(makeMenuItem(title: L10n.t("Capture in 3s", zh: "3 秒后截屏"), shortcutHint: nil, symbol: "timer", action: #selector(actionDelayCapture3)))
         delayMenu.addItem(makeMenuItem(title: L10n.t("Capture in 5s", zh: "5 秒后截屏"), shortcutHint: nil, symbol: "timer", action: #selector(actionDelayCapture5)))
@@ -223,12 +235,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch action {
             case .capture:       self.actionStartCapture()
             case .pinClipboard:  self.actionPinClipboard()
+            case .recentHistory: RecentHistoryController.shared.toggle()
             case .toggleAllPins: self.actionToggleAllPins()
             }
         }
     }
 
     // MARK: - Menu Actions
+
+    @objc private func togglePrivacy() {
+        CapturePrivacy.enabled.toggle()
+        AIChatWindowController.shared.dismiss()
+        statusItem.button?.image = NSImage(systemSymbolName: CapturePrivacy.enabled ? "eye.slash.fill" : "camera.viewfinder", accessibilityDescription: "PeekatShot")
+        ToastHUD.shared.show(CapturePrivacy.enabled ? "无痕已开启 · 不保存历史，剪贴板与云请求仍有效" : "无痕已关闭")
+    }
+    @objc private func toggleProjects() { EditableCapture.enabled.toggle() }
+    @objc private func recent() { RecentHistoryController.shared.toggle() }
+    @objc private func collage() { CollageController.shared.show() }
+    @objc private func editImage() { ProjectEditor.choose() }
+    @objc private func editClipboard() { ProjectEditor.clipboard() }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.isFileURL { ProjectEditor.open(url: url) }
+    }
 
     @objc private func actionStartCapture() {
         CaptureCoordinator.shared.startCapture()

@@ -25,6 +25,11 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     private let mode: CaptureMode
 
     var onActivateScreen: (() -> Void)?
+    var onQuickOCR: ((CGImage) -> Void)?
+    private static var recentRegion: LastCaptureRegion?
+    private var review: [RedactionMark] = []
+    private var scanID: UUID?
+    private var preview: NSImage?
     var onComplete: ((CaptureCompletionAction) -> Void)?
 
     private var phase: Phase = .idleHover
@@ -32,7 +37,14 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     private var hoverHierarchy: [SnapCandidate] = []
     private var hoverHierarchyIndex: Int = 0
     private var isFocusLocked: Bool = false
-    private var selectionRect: CGRect = .zero
+    private var selectionRect: CGRect = .zero {
+        didSet {
+            if oldValue != selectionRect {
+                scanID = nil
+                preview = nil
+            }
+        }
+    }
     private var lockedAspectRatio: CGFloat? = nil
     private var lastDimensionPillRect: CGRect = .zero
 
@@ -160,6 +172,9 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         isFocusLocked = false
         hoverHierarchyIndex = 0
         lockedAspectRatio = nil
+        review.removeAll()
+        scanID = nil
+        preview = nil
         document.clear()
         draftAnnotation = nil
         selectedAnnotationID = nil
@@ -233,6 +248,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if preview != nil { endPreview(); return }
         let pt = convert(event.locationInWindow, from: nil)
         hoverPoint = pt
 
@@ -453,6 +469,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        if preview != nil { endPreview(); return }
         if inlineTextView != nil {
             endTextEditing(commit: false)
             return
@@ -481,6 +498,46 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         // Esc
         if keyCode == 53 {
             handleEscapeKey()
+            return
+        }
+
+        if preview != nil {
+            if keyCode == 36 || keyCode == 76 { finishWithCopy() }
+            else { endPreview() }
+            return
+        }
+        if case .idleHover = phase, chars == "v", mods.isEmpty {
+            guard let rect = Self.recentRegion?.restore(displayID: capture.displayID, bounds: bounds, scale: capture.scaleFactor) else {
+                ToastHUD.shared.show(L10n.t("Select the area manually on this display", zh: "当前显示模式无可复用选区，请手动框选"), symbol: "rectangle.dashed")
+                return
+            }
+            onActivateScreen?()
+            selectionRect = rect
+            if case .regionPicker = mode {
+                onComplete?(.selectedRegion(capture: capture, localRect: rect))
+                return
+            }
+            phase = .editing
+            isFocusLocked = false
+            hoverHierarchy = []
+            showToolbar()
+            scheduleBackgroundTextLineScan()
+            needsDisplay = true
+            return
+        }
+        if case .editing = phase, (keyCode == 48 || chars == "[" || chars == "]"), !visibleMarks.isEmpty {
+            stepReview(back: mods.contains(.shift) || chars == "[")
+            return
+        }
+        if case .editing = phase, chars == "p", mods.isEmpty {
+            guard scanID == nil else { return }
+            endTextEditing(commit: true)
+            if let result = AnnotationRenderer.exportCompositeImage(sourceImage: capture.cgImage,
+                cropLocalRect: selectionRect, scaleFactor: capture.scaleFactor, items: document.items) {
+                preview = NSImage(cgImage: result, size: selectionRect.size)
+                toolbarView.isHidden = true
+                needsDisplay = true
+            }
             return
         }
 
@@ -575,6 +632,10 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         }
 
         // O 触发 OCR，Q 触发二维码识别，B 触发美化套壳，D 弹出精确尺寸/比例设置
+        if chars == "o", mods == .shift {
+            if let image = exportSelectionImage() { onQuickOCR?(image) }
+            return
+        }
         if chars == "o" && mods.isEmpty {
             finishWithOCR()
             return
@@ -668,6 +729,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     func handleEscapeKey() {
+        if preview != nil { endPreview(); return }
+        scanID = nil
         if inlineTextView != nil {
             endTextEditing(commit: false)
             return
@@ -895,13 +958,24 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     // MARK: - Export & Finish
 
+    private func rememberRegion() {
+        guard !CapturePrivacy.isPrivate(capture.cgImage), selectionRect.width >= 2, selectionRect.height >= 2 else { return }
+        Self.recentRegion = LastCaptureRegion(displayID: capture.displayID, size: bounds.size,
+                                              scale: capture.scaleFactor, rect: selectionRect)
+    }
+
     private func exportSelectionImage() -> CGImage? {
+        guard scanID == nil else {
+            ToastHUD.shared.show(L10n.t("Please wait for the privacy scan", zh: "请等待隐私扫描完成后再导出"), symbol: "eye.slash")
+            return nil
+        }
+        rememberRegion()
         endTextEditing(commit: true)
         guard selectionRect.width >= 2, selectionRect.height >= 2 else { return nil }
-        return AnnotationRenderer.exportCompositeImage(
-            sourceImage: capture.cgImage,
-            cropLocalRect: selectionRect,
-            scaleFactor: capture.scaleFactor,
+        return EditableCapture.render(
+            source: capture.cgImage,
+            crop: selectionRect,
+            scale: capture.scaleFactor,
             items: document.items
         )
     }
@@ -957,12 +1031,14 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     private func finishWithScrollCapture() {
         endTextEditing(commit: false)
         guard selectionRect.width >= 20, selectionRect.height >= 20 else { return }
+        rememberRegion()
         onComplete?(.scrollCapture(capture: capture, localRect: selectionRect))
     }
 
     private func finishWithRecordRegion() {
         endTextEditing(commit: false)
         guard selectionRect.width >= 32, selectionRect.height >= 32 else { return }
+        rememberRegion()
         onComplete?(.recordRegion(capture: capture, localRect: selectionRect))
     }
 
@@ -977,60 +1053,71 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         executeAutoSensitiveRedaction()
     }
 
+    private var visibleMarks: [RedactionMark] {
+        guard !review.isEmpty else { return [] }
+        let ids = Set(document.items.lazy.filter { $0.tool == .mosaic && $0.boundingRect.intersects(self.selectionRect) }.map(\.id))
+        return review.filter { ids.contains($0.annotation.id) }
+    }
+
+    private func stepReview(back: Bool) {
+        let marks = visibleMarks
+        guard !marks.isEmpty else { return }
+        let index = marks.firstIndex { $0.annotation.id == selectedAnnotationID } ?? (back ? 0 : -1)
+        selectedAnnotationID = marks[(index + marks.count + (back ? -1 : 1)) % marks.count].annotation.id
+        needsDisplay = true
+    }
+
+    private func endPreview() {
+        preview = nil
+        showToolbar()
+        needsDisplay = true
+    }
+
     private func executeAutoSensitiveRedaction() {
-        guard let cropImg = exportSelectionImage() else { return }
+        endTextEditing(commit: true)
+        guard scanID == nil, case .editing = phase,
+              let cropImg = AnnotationRenderer.exportCompositeImage(sourceImage: capture.cgImage,
+                cropLocalRect: selectionRect, scaleFactor: capture.scaleFactor, items: document.items) else { return }
+        let token = UUID()
+        scanID = token
         let rectSnapshot = selectionRect
+        let previousItems = document.items
         let enabledCats = AppSettings.shared.enabledSensitiveCategories
         let customKws = SensitiveTextDetector.parseCustomKeywords(AppSettings.shared.customSensitiveKeywords)
-        ToastHUD.shared.show("正在扫描敏感信息...", symbol: "eye.slash.fill", accent: .systemYellow, duration: 1.2)
+        ToastHUD.shared.show(L10n.t("Scanning…", zh: "正在扫描敏感信息…"), symbol: "eye.slash.fill", accent: .systemYellow, duration: 1.2)
 
         Task { [weak self] in
-            guard let self else { return }
             do {
                 let hits = try await OCRService.detectSensitiveNormalizedRects(
-                    in: cropImg,
-                    enabledCategories: enabledCats,
-                    customKeywords: customKws
-                )
-                guard !hits.isEmpty else {
-                    ToastHUD.shared.show("未检测到手机号 / 姓名 / 地址 / 邮箱 / 密钥等敏感信息", symbol: "checkmark.shield", accent: .systemGreen)
+                    in: cropImg, enabledCategories: enabledCats, customKeywords: customKws)
+                guard let self, self.scanID == token else { return }
+                self.scanID = nil
+                guard case .editing = self.phase, self.document.items == previousItems, self.preview == nil else {
+                    ToastHUD.shared.show(L10n.t("Image changed. Press X to scan again.", zh: "画面已变更，请按 X 重新扫描"), symbol: "arrow.clockwise")
                     return
                 }
-                for hit in hits {
-                    let nr = hit.normalizedRect
-                    // 纵向严格贴齐行高不外扩（绝不侵占上下行），横向仅 1.5pt 轻护边
-                    let startPt = CGPoint(
-                        x: max(rectSnapshot.minX + nr.minX * rectSnapshot.width - 1.5, rectSnapshot.minX),
-                        y: rectSnapshot.minY + nr.minY * rectSnapshot.height
-                    )
-                    let endPt = CGPoint(
-                        x: min(rectSnapshot.minX + nr.maxX * rectSnapshot.width + 1.5, rectSnapshot.maxX),
-                        y: rectSnapshot.minY + nr.maxY * rectSnapshot.height
-                    )
-                    let mosaic = AnnotationItem(
-                        tool: .mosaic,
-                        color: self.activeColor,
-                        lineWidth: 3.5,
-                        startPoint: startPt,
-                        endPoint: endPt,
-                        mosaicStyle: self.activeMosaicStyle
-                    )
-                    self.document.add(mosaic)
+                let batch = hits.compactMap {
+                    RedactionMark(category: $0.category, normalized: $0.normalizedRect, selection: rectSnapshot, color: self.activeColor)
                 }
+                guard !batch.isEmpty else {
+                    ToastHUD.shared.show(L10n.t("No matches. Check manually. 6 to mask, P to preview.", zh: "未命中，仍需人工核对 · 6 补框 · P 预览"), symbol: "eye", accent: .systemYellow, duration: 3)
+                    return
+                }
+                self.document.addBatch(batch.map(\.annotation))
+                self.review.append(contentsOf: batch)
+                self.selectedAnnotationID = batch.first?.annotation.id
                 self.toolbarView.updateUndoRedo(canUndo: self.document.canUndo, canRedo: self.document.canRedo)
                 self.needsDisplay = true
                 SoundFeedback.play(.pin)
-                let categoryNames = Array(NSOrderedSet(array: hits.map { $0.category.rawValue }))
-                    .compactMap { $0 as? String }
-                    .joined(separator: "、")
-                ToastHUD.shared.show("已自动打码 \(hits.count) 处隐私（\(categoryNames)）· ⌘Z 可撤销", symbol: "eye.slash.fill", accent: .systemYellow, duration: 2.6)
+                ToastHUD.shared.show(L10n.t("Check all masks · ⌘Z undoes this batch", zh: "请逐处复核 · ⌘Z 撤销本批遮挡"), symbol: "eye.slash.fill", accent: .systemYellow)
             } catch {
-                ToastHUD.shared.show("隐私扫描失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .systemRed)
+                guard let self, self.scanID == token else { return }
+                self.scanID = nil
+                ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .systemRed)
             }
         }
     }
 
-    /// 精确像素尺寸输入 & 固定长宽比锁定对话框（Snipaste Pro 核心能力）
     private func presentExactSizeDialog() {
         let scale = capture.scaleFactor
         let curPW = Int((selectionRect.width * scale).rounded())
@@ -1174,6 +1261,12 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
+        if let preview {
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fill(bounds)
+            preview.draw(in: selectionRect, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+            return
+        }
         // 1. 绘制冻结的原始高清桌面画面（respectFlipped 自动保证方向正确）
         capture.nsImage.draw(
             in: bounds,
@@ -1279,6 +1372,18 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 pillText += " · 比例锁定（点此改尺寸）"
             } else {
                 pillText += "（点此 / D 改尺寸）"
+            }
+            if isHoverPreview, Self.recentRegion?.displayID == capture.displayID {
+                pillText += L10n.t(" · V Reuse area", zh: " · V 复用选区")
+            }
+            if case .editing = phase {
+                let marks = visibleMarks
+                if !marks.isEmpty {
+                    if let i = marks.firstIndex(where: { $0.annotation.id == selectedAnnotationID }) {
+                        pillText += " · \(i + 1)/\(marks.count) \(marks[i].category.rawValue)"
+                    }
+                    pillText += L10n.t(" · Tab Review · 6 Mask · P Preview / Esc Back", zh: " · Tab 逐处复核 · 6 补框 · P 预览 / Esc 返回")
+                }
             }
             lastDimensionPillRect = drawDimensionPill(text: pillText, above: spot, in: ctx)
 

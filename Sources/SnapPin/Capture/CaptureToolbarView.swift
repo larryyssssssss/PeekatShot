@@ -206,7 +206,7 @@ final class CaptureToolbarView: NSView {
         }
 
         if let onAutoRedact = callbacks.onAutoRedact {
-            let redactBtn = makeIconButton(symbol: "eye.slash.fill", tooltip: "一键自动打码敏感信息 — 手机/邮箱/密钥 (X)", tint: NSColor.systemYellow) {
+            let redactBtn = makeIconButton(symbol: "eye.slash.fill", tooltip: L10n.t("X Mask · Tab Review · P Preview", zh: "X 自动打码 · Tab 复核 · P 预览"), tint: NSColor.systemYellow) {
                 onAutoRedact()
             }
             stack.addArrangedSubview(redactBtn)
@@ -243,7 +243,7 @@ final class CaptureToolbarView: NSView {
             stack.addArrangedSubview(transBtn)
         }
 
-        let ocrBtn = makeTextBadgeButton(text: "OCR", tooltip: "OCR 离线识字 / 转表格 (O)", tint: NSColor.systemCyan) { [weak self] in
+        let ocrBtn = makeTextBadgeButton(text: "OCR", tooltip: L10n.t("O OCR · ⇧O Copy text only", zh: "O 识字 / 转表格 · ⇧O 只复制文字"), tint: NSColor.systemCyan) { [weak self] in
             self?.callbacks.onOCR()
         }
         let qrBtn = makeIconButton(symbol: "qrcode.viewfinder", tooltip: "识别二维码/条形码 (Q)", tint: NSColor.systemTeal) { [weak self] in

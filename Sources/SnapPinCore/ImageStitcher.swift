@@ -2,108 +2,77 @@ import Foundation
 import CoreGraphics
 
 /// 滚动长截图核心拼接引擎（纯 Swift 像素行指纹 + SAD 精确重叠检测）
-/// 自动忽略静态顶部/底部吸顶栏干扰，仅拼接向下滚动新增的像素行
+/// 比较相邻视口，避开固定栏，在可靠重叠区中间拼接。
 public enum ImageStitcher {
     public struct StitchResult: Sendable {
         public let image: CGImage
         public let addedPixels: Int
         public let matchedOverlap: Int
+        public let seamY: Int
     }
 
-    /// 将新抓取的一帧垂直拼接到已有长图底部
-    /// - Returns: 若检测到有效向下滚动新内容则返回拼接后的新图；若画面未变化或无法匹配则返回 nil
+    public enum Direction: Hashable, Sendable { case up, down }
+    public enum Outcome: Sendable {
+        case joined(StitchResult)
+        case unchanged, unmatched, invalidSize, limit, renderFailed
+    }
+
     public static func appendVertically(base: CGImage, nextFrame: CGImage) -> StitchResult? {
-        guard base.width == nextFrame.width, base.width > 8, base.height > 16, nextFrame.height > 16 else {
-            return nil
-        }
+        if case .joined(let result) = stitch(base: base, nextFrame: nextFrame) { return result }
+        return nil
+    }
 
-        guard let baseRows = extractLumaRows(from: base),
-              let nextRows = extractLumaRows(from: nextFrame)
-        else { return nil }
+    /// previous 保留真实上一帧，避免把合成结果中已去掉的固定栏当作内容变化。
+    public static func stitch(base: CGImage, nextFrame: CGImage, previous: CGImage? = nil,
+                              direction: Direction = .down, maxHeight: Int = 24_000) -> Outcome {
+        let w = nextFrame.width, h = nextFrame.height
+        guard base.width == w, base.height >= h, w >= 16, h >= 40 else { return .invalidSize }
+        let edge = CGRect(x: 0, y: direction == .down ? base.height - h : 0, width: w, height: h)
+        guard let prior = previous ?? base.cropping(to: edge), prior.width == w, prior.height == h,
+              let old = extractLumaRows(from: prior), let new = extractLumaRows(from: nextFrame)
+        else { return .renderFailed }
+        let a = direction == .down ? old : new
+        let b = direction == .down ? new : old
+        let margin = max(h / 7, 4)
+        let minMatch = max(h / 6, 12)
+        let maxShift = h - 2 * margin - minMatch
+        let baseline = meanAbsoluteDiff(a: a, aStartRow: margin, b: b, bStartRow: margin, rowCount: h - 2 * margin)
+        if baseline < 0.4 { return .unchanged }
 
-        let baseH = baseRows.height
-        let nextH = nextRows.height
-
-        // 如果尾部几乎完全相同，说明用户还没继续滚动
-        if nextH <= baseH && isRegionNearlyIdentical(
-            a: baseRows, aStartRow: baseH - nextH,
-            b: nextRows, bStartRow: 0,
-            rowCount: nextH
-        ) {
-            return nil
-        }
-
-        // 避开可能存在的底部固定栏（最多跳过底部 8%），取一段高度为 stripH 的锚点条带
-        let stripH = min(max(nextH / 7, 18), 48)
-        let bottomMargin = min(max(nextH / 14, 4), 24)
-        let anchorInBase = baseH - bottomMargin - stripH
-        guard anchorInBase >= 0 else { return nil }
-
-        // 在 nextFrame 中搜索与 anchorInBase 最匹配的起始行
-        // 若画面向下滚动了 shift 像素，则原来在 base 底部的内容会出现在 nextFrame 更靠上的位置
-        let maxSearchRow = nextH - bottomMargin - stripH - 4 // 至少向下滚动了 4 像素才拼接
-        guard maxSearchRow >= 0 else { return nil }
-
-        var bestRow = -1
-        var bestScore = Double.greatestFiniteMagnitude
-
-        // 粗搜步长 2，再精搜 ±3 像素，兼顾极速与精确
-        for candidate in stride(from: 0, through: maxSearchRow, by: 2) {
-            let score = meanAbsoluteDiff(
-                a: baseRows, aStartRow: anchorInBase,
-                b: nextRows, bStartRow: candidate,
-                rowCount: stripH
-            )
-            if score < bestScore {
-                bestScore = score
-                bestRow = candidate
+        // 每个整数偏移采样多处，避免只靠单个空白条带或跳过奇数行。
+        var candidates: [(shift: Int, score: Double)] = []
+        for shift in 1...maxShift {
+            let length = h - 2 * margin - shift
+            var sampled = 0.0
+            for i in 0..<16 {
+                let row = margin + (i * (length - 1)) / 15
+                sampled += meanAbsoluteDiff(a: a, aStartRow: row + shift, b: b, bStartRow: row, rowCount: 1)
             }
+            if sampled / 16 < min(9, baseline) { candidates.append((shift, sampled / 16)) }
         }
-
-        if bestRow >= 0 {
-            let refineLo = max(0, bestRow - 3)
-            let refineHi = min(maxSearchRow, bestRow + 3)
-            for candidate in refineLo...refineHi {
-                let score = meanAbsoluteDiff(
-                    a: baseRows, aStartRow: anchorInBase,
-                    b: nextRows, bStartRow: candidate,
-                    rowCount: stripH
-                )
-                if score < bestScore {
-                    bestScore = score
-                    bestRow = candidate
-                }
-            }
+        candidates.sort { $0.score < $1.score }
+        var best: (shift: Int, score: Double)?
+        for candidate in candidates.prefix(16) {
+            let shift = candidate.shift
+            let score = meanAbsoluteDiff(a: a, aStartRow: margin + shift, b: b, bStartRow: margin,
+                                         rowCount: h - 2 * margin - shift)
+            guard score < min(7.5, baseline * 0.7) else { continue }
+            if let prior = best, abs(score - prior.score) < 0.05, abs(shift - prior.shift) > 2,
+               score < 0.05 { return .unmatched }
+            if best == nil || score < best!.score { best = (shift, score) }
         }
-
-        // 容忍轻微子像素抗锯齿误差（平均亮度差 < 7.5 / 255 视为可靠对齐）
-        guard bestRow >= 0, bestScore < 7.5 else {
-            return nil
-        }
-
-        // 计算新增内容起始行：base 在 anchorInBase + stripH 处截断，紧接 nextFrame 从 bestRow + stripH 到底部
-        let keepBaseH = anchorInBase + stripH
-        let nextAppendStart = bestRow + stripH
-        let appendedH = nextH - nextAppendStart
-        guard appendedH >= 4 else { return nil }
-
-        let finalH = keepBaseH + appendedH
-        // 保护上限（防止内存爆炸，约 24000px 高度足够超长页面）
-        guard finalH <= 24000 else { return nil }
-
-        guard let stitched = composeVertical(
-            topImage: base,
-            keepTopHeight: keepBaseH,
-            bottomImage: nextFrame,
-            bottomCropTopY: nextAppendStart,
-            bottomCropHeight: appendedH
-        ) else { return nil }
-
-        return StitchResult(
-            image: stitched,
-            addedPixels: finalH - baseH,
-            matchedOverlap: nextAppendStart
-        )
+        guard let shift = best?.shift else { return .unmatched }
+        let finalH = base.height + shift
+        guard finalH <= maxHeight, w <= 96_000_000 / finalH else { return .limit }
+        let overlap = h - shift
+        let top = direction == .down ? base : nextFrame
+        let bottom = direction == .down ? nextFrame : base
+        let seam = top.height - overlap / 2
+        let crop = overlap - overlap / 2
+        guard let image = composeVertical(topImage: top, keepTopHeight: seam,
+                                          bottomImage: bottom, bottomCropTopY: crop,
+                                          bottomCropHeight: bottom.height - crop) else { return .renderFailed }
+        return .joined(StitchResult(image: image, addedPixels: shift, matchedOverlap: overlap, seamY: seam))
     }
 
     // MARK: - Internal Helpers
@@ -160,21 +129,6 @@ public enum ImageStitcher {
             }
         }
         return count > 0 ? Double(sum) / Double(count) : 255.0
-    }
-
-    private static func isRegionNearlyIdentical(
-        a: LumaGrid, aStartRow: Int,
-        b: LumaGrid, bStartRow: Int,
-        rowCount: Int
-    ) -> Bool {
-        let step = max(rowCount / 24, 1)
-        var total = 0.0
-        var samples = 0
-        for r in stride(from: 0, to: rowCount, by: step) {
-            total += meanAbsoluteDiff(a: a, aStartRow: aStartRow + r, b: b, bStartRow: bStartRow + r, rowCount: 1)
-            samples += 1
-        }
-        return samples > 0 && (total / Double(samples)) < 1.2
     }
 
     private static func composeVertical(

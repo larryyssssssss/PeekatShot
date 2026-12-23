@@ -88,6 +88,7 @@ private final class BeautifyViewModel: ObservableObject {
                 watermarkImage: watermarkCGImage
               )
         else { return }
+        CapturePrivacy.inherit(source, to: out)
         self.renderedCGImage = out
         self.previewImage = NSImage(cgImage: out, size: NSSize(width: out.width, height: out.height))
         self.outputDimensions = "\(out.width) × \(out.height) px"
@@ -110,8 +111,7 @@ private final class BeautifyViewModel: ObservableObject {
 
     func saveResult() {
         guard let img = renderedCGImage else { return }
-        HistoryManager.shared.record(cgImage: img, source: .screenshot)
-        CaptureCoordinator.presentSavePanel(for: img)
+        if CaptureCoordinator.presentSavePanel(for: img) { HistoryManager.shared.record(cgImage: img, source: .screenshot) }
     }
 }
 

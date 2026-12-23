@@ -1,10 +1,11 @@
 import Foundation
 
-/// 全局快捷键动作标识（精简为最高频的 3 项；滚动长截图与区域录屏直接在截屏后工具栏一键触发）
+/// 全局快捷键动作标识（滚动长截图与区域录屏直接在截屏后工具栏一键触发）
 public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable {
     case capture
     case pinClipboard
     case toggleAllPins
+    case recentHistory
 
     public var id: String { rawValue }
 
@@ -13,6 +14,7 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .capture:       return "开始截屏"
         case .pinClipboard:  return "剪贴板贴图"
         case .toggleAllPins: return "显示/隐藏全部贴图"
+        case .recentHistory: return L10n.t("Recent captures", zh: "最近截图")
         }
     }
 
@@ -21,6 +23,7 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .capture:       return "冻结屏幕、智能对焦锁定窗口/控件、取色、标注、OCR/翻译、滚动长截图或录屏"
         case .pinClipboard:  return "将剪贴板中的图片、文本或色值直接贴在屏幕最前"
         case .toggleAllPins: return "一键隐藏或恢复所有已置顶的贴图浮窗"
+        case .recentHistory: return L10n.t("Browse, pin or copy recent captures", zh: "浏览、贴回或复制最近截图")
         }
     }
 
@@ -29,6 +32,7 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .capture:       return 1
         case .pinClipboard:  return 2
         case .toggleAllPins: return 3
+        case .recentHistory: return 4
         }
     }
 }

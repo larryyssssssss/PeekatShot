@@ -45,7 +45,7 @@ public enum MosaicStyle: String, CaseIterable, Codable, Sendable {
     }
 }
 
-public struct AnnotationItem: Identifiable, Equatable, Sendable {
+public struct AnnotationItem: Identifiable, Equatable, Codable, Sendable {
     public let id: UUID
     public var tool: AnnotationTool
     public var color: RGBAColor
@@ -172,7 +172,13 @@ public final class AnnotationDocument {
     private var undoSnapshots: [[AnnotationItem]] = []
     private var redoSnapshots: [[AnnotationItem]] = []
 
-    public init() {}
+    public init(items: [AnnotationItem] = []) { self.items = items }
+
+    public func addBatch(_ batch: [AnnotationItem]) {
+        guard !batch.isEmpty else { return }
+        pushSnapshot()
+        items.append(contentsOf: batch)
+    }
 
     public var canUndo: Bool { !undoSnapshots.isEmpty }
     public var canRedo: Bool { !redoSnapshots.isEmpty }
@@ -471,7 +477,7 @@ public enum AnnotationRenderer {
             space: colorSpace,
             bitmapInfo: bitmapInfo
         ) else {
-            return cropped
+            return nil
         }
 
         // 先绘制原图（标准左下角原点）
@@ -493,7 +499,7 @@ public enum AnnotationRenderer {
         )
         ctx.restoreGState()
 
-        return ctx.makeImage() ?? cropped
+        return ctx.makeImage()
     }
 
     // MARK: - Private Drawing Helpers

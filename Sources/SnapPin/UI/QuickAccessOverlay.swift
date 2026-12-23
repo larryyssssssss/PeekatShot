@@ -1,6 +1,8 @@
 import Foundation
 import AppKit
 import SnapPinCore
+import UniformTypeIdentifiers
+import ImageIO
 
 /// CleanShot X 风格的左下角 5 秒紧凑快捷悬浮卡片（Quick Access Overlay）：
 /// - 精巧尺寸（236 × 146），深色毛玻璃 + 细高光边框，悬浮 5 秒（鼠标移入暂停，移出渐隐）
@@ -12,10 +14,8 @@ final class QuickAccessOverlayController {
 
     private var panel: NSPanel?
     private var dismissWorkItem: DispatchWorkItem?
-    private var currentCGImage: CGImage?
-    private var currentFileURL: URL?
-    private var ownsTempFile: Bool = false
-
+    private var cardID = UUID()
+    private var fadeID: UUID?
     var activeWindowNumber: Int? {
         guard let p = panel, p.isVisible else { return nil }
         return p.windowNumber
@@ -27,24 +27,9 @@ final class QuickAccessOverlayController {
         guard AppSettings.shared.showQuickAccessOverlay else { return }
         dismiss(cleanupFile: true)
 
-        let targetFileURL: URL
-        if let existingFileURL {
-            targetFileURL = existingFileURL
-            ownsTempFile = false
-        } else {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyyMMdd_HHmmss"
-            let tmpURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("SnapPin_\(formatter.string(from: Date())).png")
-            targetFileURL = tmpURL
-            ownsTempFile = true
-            Task.detached(priority: .utility) {
-                _ = HistoryManager.writePNG(cgImage: cgImage, to: tmpURL)
-            }
-        }
-
-        currentCGImage = cgImage
-        currentFileURL = targetFileURL
+        let targetFileURL = CapturePrivacy.isPrivate(cgImage) ? nil : existingFileURL
+        let id = UUID()
+        cardID = id
 
         let cardW: CGFloat = 236
         let cardH: CGFloat = 146
@@ -70,31 +55,40 @@ final class QuickAccessOverlayController {
             cgImage: cgImage,
             fileURL: targetFileURL,
             onHoverChanged: { [weak self] hovering in
+                guard self?.cardID == id else { return }
                 if hovering {
                     self?.dismissWorkItem?.cancel()
+                    if self?.fadeID != nil {
+                        self?.fadeID = nil
+                        self?.panel?.animator().alphaValue = 1
+                    }
                 } else {
                     self?.scheduleAutoDismiss(after: 2.2)
                 }
             },
             onPin: { [weak self] in
-                guard let img = self?.currentCGImage else { return }
+                guard self?.cardID == id else { return }
+                let img = cgImage
                 self?.dismiss(cleanupFile: false)
                 PinManager.shared.pin(cgImage: img)
                 SoundFeedback.play(.pin)
             },
             onAnnotate: { [weak self] in
-                guard let img = self?.currentCGImage else { return }
+                guard self?.cardID == id else { return }
+                let img = cgImage
                 self?.dismiss(cleanupFile: false)
                 let pin = PinManager.shared.pin(cgImage: img)
                 pin.openAnnotationEditor()
             },
             onTranslate: { [weak self] in
-                guard let img = self?.currentCGImage else { return }
+                guard self?.cardID == id else { return }
+                let img = cgImage
                 self?.dismiss(cleanupFile: false)
                 TranslateResultWindowController.shared.translateImage(img)
             },
             onOCR: { [weak self] in
-                guard let img = self?.currentCGImage else { return }
+                guard self?.cardID == id else { return }
+                let img = cgImage
                 self?.dismiss(cleanupFile: false)
                 Task {
                     if let res = try? await OCRService.recognizeText(in: img, accurate: true) {
@@ -103,11 +97,13 @@ final class QuickAccessOverlayController {
                 }
             },
             onSave: { [weak self] in
-                guard let img = self?.currentCGImage else { return }
+                guard self?.cardID == id else { return }
+                let img = cgImage
                 self?.dismiss(cleanupFile: false)
                 CaptureCoordinator.presentSavePanel(for: img)
             },
             onClose: { [weak self] in
+                guard self?.cardID == id else { return }
                 self?.dismiss(cleanupFile: true)
             }
         )
@@ -136,11 +132,14 @@ final class QuickAccessOverlayController {
 
     private func fadeOutAndDismiss() {
         guard let p = panel else { return }
+        let id = cardID, transition = UUID()
+        fadeID = transition
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.22
             p.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             Task { @MainActor in
+                guard self?.cardID == id, self?.fadeID == transition else { return }
                 self?.dismiss(cleanupFile: false)
             }
         })
@@ -149,15 +148,11 @@ final class QuickAccessOverlayController {
     func dismiss(cleanupFile: Bool) {
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
+        cardID = UUID()
+        fadeID = nil
         panel?.orderOut(nil)
         panel?.close()
         panel = nil
-        currentCGImage = nil
-        if cleanupFile && ownsTempFile, let url = currentFileURL {
-            try? FileManager.default.removeItem(at: url)
-        }
-        currentFileURL = nil
-        ownsTempFile = false
     }
 }
 
@@ -169,7 +164,7 @@ private final class QuickAccessCardView: NSVisualEffectView {
     init(
         frame: NSRect,
         cgImage: CGImage,
-        fileURL: URL,
+        fileURL: URL?,
         onHoverChanged: @escaping (Bool) -> Void,
         onPin: @escaping () -> Void,
         onAnnotate: @escaping () -> Void,
@@ -320,11 +315,71 @@ private final class QuickAccessCardView: NSVisualEffectView {
     override func mouseExited(with event: NSEvent) { onHoverChanged(false) }
 }
 
+/// One item offers both PNG bytes and a file promise. Neither representation
+/// depends on the lifetime of the floating panel or the history write queue.
+final class ScreenshotPromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
+    private let image: CGImage
+    private let filename = "PeekatShot-\(UUID().uuidString).png"
+    private static let writes: OperationQueue = {
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
+
+    init(image: CGImage) {
+        self.image = image
+        super.init()
+        fileType = UTType.png.identifier
+        delegate = self
+    }
+
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        let types = super.writableTypes(for: pasteboard)
+        return types.contains(.png) ? types : types + [.png]
+    }
+
+    override func writingOptions(forType type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
+        type == .png ? .promised : super.writingOptions(forType: type, pasteboard: pasteboard)
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        if type == .png { return try? pngData() }
+        return super.pasteboardPropertyList(forType: type)
+    }
+
+    private func pngData() throws -> Data {
+        let data = NSMutableData()
+        guard let sink = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        CGImageDestinationAddImage(sink, image, nil)
+        guard CGImageDestinationFinalize(sink) else { throw CocoaError(.fileWriteUnknown) }
+        return data as Data
+    }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        filename
+    }
+
+    func operationQueue(for provider: NSFilePromiseProvider) -> OperationQueue { Self.writes }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
+                             completionHandler: @escaping (Error?) -> Void) {
+        do {
+            try pngData().write(to: url, options: .withoutOverwriting)
+            completionHandler(nil)
+        } catch { completionHandler(error) }
+    }
+}
+
 private final class DraggableThumbnailView: NSView, NSDraggingSource {
     private let nsImage: NSImage
-    private let fileURL: URL
+    private let sourceImage: CGImage
+    private var dragging = false
+    private let fileURL: URL?
 
-    init(cgImage: CGImage, fileURL: URL) {
+    init(cgImage: CGImage, fileURL: URL?) {
+        sourceImage = cgImage
         self.nsImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         self.fileURL = fileURL
         super.init(frame: .zero)
@@ -341,8 +396,22 @@ private final class DraggableThumbnailView: NSView, NSDraggingSource {
         .copy
     }
 
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        dragging = false
+    }
+
     override func mouseDragged(with event: NSEvent) {
-        let item = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+        guard !dragging else { return }
+        dragging = true
+        // Only published, atomically completed files are offered as URLs.
+        // Immediate drags and private captures use the in-memory image.
+        let writer: NSPasteboardWriting
+        if let fileURL, FileManager.default.isReadableFile(atPath: fileURL.path) {
+            writer = fileURL as NSURL
+        } else {
+            writer = ScreenshotPromise(image: sourceImage)
+        }
+        let item = NSDraggingItem(pasteboardWriter: writer)
         let dragSize = NSSize(width: min(bounds.width, 150), height: min(bounds.height, 92))
         let dragImg = NSImage(size: dragSize)
         dragImg.lockFocus()

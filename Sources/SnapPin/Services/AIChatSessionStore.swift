@@ -70,12 +70,17 @@ final class AIChatSessionStore: ObservableObject {
     private let fm = FileManager.default
     private var imageCache: [String: NSImage] = [:]
 
-    init(directory: URL? = nil) {
+    let ephemeral: Bool
+    private var memory: [String: Data] = [:]
+
+    init(directory: URL? = nil, ephemeral: Bool = false) {
+        self.ephemeral = ephemeral
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         self.baseDir = directory ?? appSupport.appendingPathComponent("SnapPin", isDirectory: true)
         self.attachmentsDir = baseDir.appendingPathComponent("ai_attachments", isDirectory: true)
         self.metadataURL = baseDir.appendingPathComponent("ai_sessions.json")
+        if ephemeral { return }
         try? fm.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
         load()
     }
@@ -127,6 +132,7 @@ final class AIChatSessionStore: ObservableObject {
         guard let idx = sessions.firstIndex(where: { $0.id == id }) else { return }
         let removed = sessions.remove(at: idx)
         for msg in removed.messages {
+            if let fn = msg.imageFileName { memory.removeValue(forKey: fn) }
             if let fn = msg.imageFileName, let url = attachmentURL(fn) {
                 try? fm.removeItem(at: url)
                 imageCache.removeValue(forKey: fn)
@@ -136,6 +142,7 @@ final class AIChatSessionStore: ObservableObject {
     }
 
     func clearAll() {
+        memory.removeAll()
         for s in sessions {
             for msg in s.messages {
                 if let fn = msg.imageFileName, let url = attachmentURL(fn) {
@@ -154,6 +161,7 @@ final class AIChatSessionStore: ObservableObject {
             return nil
         }
         let fileName = "ai_\(UUID().uuidString).jpg"
+        if ephemeral { memory[fileName] = jpegData; return fileName }
         let url = attachmentsDir.appendingPathComponent(fileName)
         do { try jpegData.write(to: url, options: .atomic) }
         catch { return nil }
@@ -165,13 +173,14 @@ final class AIChatSessionStore: ObservableObject {
     }
 
     private func attachmentURL(_ name: String) -> URL? {
-        guard name.hasPrefix("ai_"), name.hasSuffix(".jpg"), !name.contains("/") else { return nil }
+        guard !ephemeral, name.hasPrefix("ai_"), name.hasSuffix(".jpg"), !name.contains("/") else { return nil }
         let url = attachmentsDir.appendingPathComponent(name)
         guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
         return url
     }
 
     func loadAttachmentImage(fileName: String) -> NSImage? {
+        if ephemeral { return memory[fileName].flatMap { NSImage(data: $0) } }
         if let cached = imageCache[fileName] { return cached }
         guard let url = attachmentURL(fileName) else { return nil }
         guard let img = NSImage(contentsOf: url) else { return nil }
@@ -181,6 +190,7 @@ final class AIChatSessionStore: ObservableObject {
     }
 
     func loadAttachmentBase64(fileName: String) -> String? {
+        if ephemeral { return memory[fileName]?.base64EncodedString() }
         guard let url = attachmentURL(fileName) else { return nil }
         guard let data = try? Data(contentsOf: url) else { return nil }
         return data.base64EncodedString()
@@ -191,6 +201,7 @@ final class AIChatSessionStore: ObservableObject {
         while sessions.count > maxSessions {
             let removed = sessions.removeLast()
             for msg in removed.messages {
+            if let fn = msg.imageFileName { memory.removeValue(forKey: fn) }
                 if let fn = msg.imageFileName, let url = attachmentURL(fn) {
                     try? fm.removeItem(at: url)
                     imageCache.removeValue(forKey: fn)
@@ -207,6 +218,7 @@ final class AIChatSessionStore: ObservableObject {
     }
 
     private func save() {
+        if ephemeral { return }
         if let data = try? JSONEncoder().encode(sessions) {
             try? data.write(to: metadataURL, options: .atomic)
         }

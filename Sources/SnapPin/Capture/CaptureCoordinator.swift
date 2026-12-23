@@ -56,6 +56,7 @@ final class CaptureCoordinator {
         ].compactMap { $0 })
 
         // 1. 截屏前快照底层窗口层级与 PID（仅排除上述临时浮层，不排除 SnapPin 主体窗口）
+        let privateCapture = CapturePrivacy.enabled
         let detector = WindowDetector(excludingWindowNumbers: excludedTransientWindows)
         let includeCursor = AppSettings.shared.includeCursorInCapture
 
@@ -66,6 +67,7 @@ final class CaptureCoordinator {
                     includeCursor: includeCursor,
                     excludedWindowNumbers: excludedTransientWindows
                 )
+                if privateCapture { captures.forEach { CapturePrivacy.mark($0.cgImage) } }
                 self.presentOverlays(captures: captures, detector: detector, mode: mode)
             } catch {
                 self.isStarting = false
@@ -99,6 +101,10 @@ final class CaptureCoordinator {
                     self?.handleCompletion(action)
                 }
             )
+            win.canvasView.onQuickOCR = { [weak self] image in
+                self?.closeAllOverlays()
+                Self.quickOCR(image)
+            }
             overlayWindows.append(win)
             win.orderFrontRegardless()
             if capture.screenFrame.contains(mouseLocation) {
@@ -161,8 +167,7 @@ final class CaptureCoordinator {
             SoundFeedback.play(.pin)
 
         case .save(let cgImage):
-            HistoryManager.shared.record(cgImage: cgImage, source: .screenshot)
-            Self.presentSavePanel(for: cgImage)
+            if Self.presentSavePanel(for: cgImage) { HistoryManager.shared.record(cgImage: cgImage, source: .screenshot) }
 
         case .beautify(let cgImage):
             HistoryManager.shared.record(cgImage: cgImage, source: .screenshot)
@@ -218,6 +223,27 @@ final class CaptureCoordinator {
         }
     }
 
+    static func quickOCR(_ image: CGImage) {
+        let original = NSPasteboard.general.changeCount
+        Task {
+            do {
+                let result = try await OCRService.recognizeText(in: image, accurate: true)
+                let pasteboard = NSPasteboard.general
+                guard !result.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      pasteboard.changeCount == original else {
+                    ToastHUD.shared.show("无文字或剪贴板已更新，保留原内容")
+                    OCRResultWindowController.shared.present(cgImage: image, result: result, historyItemID: nil)
+                    return
+                }
+                pasteboard.clearContents()
+                pasteboard.setString(result.fullText, forType: .string)
+                ToastHUD.shared.show("文字已复制")
+            } catch {
+                ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle")
+            }
+        }
+    }
+
     static func copyImageToPasteboard(_ cgImage: CGImage) {
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -231,7 +257,7 @@ final class CaptureCoordinator {
         }
     }
 
-    static func presentSavePanel(for cgImage: CGImage) {
+    @discardableResult static func presentSavePanel(for cgImage: CGImage, protecting original: URL? = nil) -> Bool {
         let settings = AppSettings.shared
         let format = settings.defaultSaveFormat
 
@@ -254,15 +280,21 @@ final class CaptureCoordinator {
 
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
+            if let original, original.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
+                ToastHUD.shared.show("请使用不同的文件名保存副本")
+                return false
+            }
             let ext = url.pathExtension.lowercased()
             let chosenFormat: ImageSaveFormat = (ext == "jpg" || ext == "jpeg") ? .jpeg : (ext == "tif" || ext == "tiff" ? .tiff : format)
             if HistoryManager.writeImage(cgImage: cgImage, to: url, format: chosenFormat, jpegQuality: settings.jpegQuality) {
                 SoundFeedback.play(.save)
                 ToastHUD.shared.show("已保存至 \(url.lastPathComponent)", symbol: "square.and.arrow.down.fill")
+                return true
             } else {
                 SoundFeedback.play(.error)
                 ToastHUD.shared.show("保存图片失败", symbol: "exclamationmark.triangle.fill", accent: .systemRed)
             }
         }
+        return false
     }
 }

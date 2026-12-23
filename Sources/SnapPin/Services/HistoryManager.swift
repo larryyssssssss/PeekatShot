@@ -57,6 +57,8 @@ final class HistoryManager: ObservableObject {
 
     @discardableResult
     func record(cgImage: CGImage, source: HistoryItem.SourceKind, ocrText: String? = nil) -> HistoryItem? {
+        guard !CapturePrivacy.isPrivate(cgImage) else { CapturePrivacy.mark(cgImage); return nil }
+        let project = EditableCapture.enabled ? EditableCapture.draft(cgImage) : nil
         let id = UUID()
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd_HH-mm-ss"
@@ -79,6 +81,10 @@ final class HistoryManager: ObservableObject {
         items.insert(item, at: 0)
         storage.async { [weak self] in
             let saved = Self.writePNG(cgImage: cgImage, to: fileURL)
+            if saved, let project {
+                do { try project.save(to: Self.projectURL(id, in: fileURL.deletingLastPathComponent())) }
+                catch { DispatchQueue.main.async { ToastHUD.shared.show("已保存成图，工程写入失败") } }
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.pending.removeValue(forKey: id) != nil else { return }
                 if !saved {
@@ -139,10 +145,24 @@ final class HistoryManager: ObservableObject {
         return img
     }
 
+    nonisolated static func projectURL(_ id: UUID, in directory: URL) -> URL {
+        directory.appendingPathComponent(".peekat-\(id.uuidString).project")
+    }
+
+    func project(for item: HistoryItem) -> EditableCapture? {
+        guard items.contains(where: { $0.id == item.id }) else { return nil }
+        if let image = pending[item.id] { return EditableCapture.draft(image) }
+        return EditableCapture.load(Self.projectURL(item.id, in: baseDirectory))
+    }
+
     private func removeFile(_ item: HistoryItem) {
         pending.removeValue(forKey: item.id)
         let url = imageURL(for: item)
         storage.async {
+            let archive = Self.projectURL(item.id, in: url.deletingLastPathComponent())
+            do { try FileManager.default.removeItem(at: archive) }
+            catch CocoaError.fileNoSuchFile { }
+            catch { NSLog("PeekatShot: project deletion failed: %@", error.localizedDescription) }
             do { try FileManager.default.removeItem(at: url) }
             catch CocoaError.fileNoSuchFile { }
             catch { NSLog("SnapPin: history deletion failed: %@", error.localizedDescription) }
@@ -197,11 +217,12 @@ final class HistoryManager: ObservableObject {
     }
 
     nonisolated static func writePNG(cgImage: CGImage, to url: URL) -> Bool {
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            return false
-        }
+        let staging = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        guard let dest = CGImageDestinationCreateWithURL(staging as CFURL, UTType.png.identifier as CFString, 1, nil) else { return false }
         CGImageDestinationAddImage(dest, cgImage, nil)
-        return CGImageDestinationFinalize(dest)
+        guard CGImageDestinationFinalize(dest) else { return false }
+        return rename(staging.path, url.path) == 0
     }
 
     nonisolated static func writeImage(cgImage: CGImage, to url: URL, format: ImageSaveFormat, jpegQuality: Double) -> Bool {
