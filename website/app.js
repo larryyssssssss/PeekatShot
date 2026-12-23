@@ -154,6 +154,11 @@
       const release = await response.json();
       if (typeof release.tag_name === 'string' && release.tag_name.trim()) {
         for (const node of document.querySelectorAll('[data-version]')) node.textContent = release.tag_name;
+        const name = `PeekatShot-${release.tag_name.replace(/^v/, '')}-macOS.dmg`;
+        const asset = release.assets?.find(asset => asset.name === name);
+        if (asset?.browser_download_url) {
+          for (const link of document.querySelectorAll('[data-download]')) link.href = asset.browser_download_url;
+        }
       }
       const published = new Date(release.published_at);
       if (release.published_at && Number.isFinite(published.getTime())) {
@@ -161,7 +166,7 @@
         renderReleaseDate();
       }
     } catch {
-      // The static download link and fallback version stay available.
+      // The latest release page remains available from every download button.
     }
   }
   loadRelease();

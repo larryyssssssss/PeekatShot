@@ -8,7 +8,6 @@ BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 DMG_STAGING="$BUILD_DIR/dmg_staging"
 DMG_PATH="$BUILD_DIR/${APP_NAME}-${VERSION}-macOS.dmg"
-LATEST_DMG_PATH="$BUILD_DIR/${APP_NAME}-latest-macOS.dmg"
 
 if [[ ! -d "$APP_BUNDLE" ]]; then
     echo "==> 未发现已构建的 $APP_BUNDLE，先执行 build_app.sh..."
@@ -20,7 +19,7 @@ actual_version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' 
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 echo "==> 准备 DMG 拖拽安装目录（包含 PeekatShot.app 与 Applications 快捷方式）..."
-rm -rf "$DMG_STAGING" "$DMG_PATH" "$LATEST_DMG_PATH"
+rm -rf "$DMG_STAGING" "$DMG_PATH"
 mkdir -p "$DMG_STAGING"
 ditto "$APP_BUNDLE" "$DMG_STAGING/$APP_NAME.app"
 ln -s /Applications "$DMG_STAGING/Applications"
@@ -50,9 +49,8 @@ hdiutil create \
     -format UDZO \
     "$DMG_PATH"
 
-cp "$DMG_PATH" "$LATEST_DMG_PATH"
 rm -rf "$DMG_STAGING"
 
 echo ""
 echo "✅ DMG 安装包构建完成："
-ls -lh "$DMG_PATH" "$LATEST_DMG_PATH"
+ls -lh "$DMG_PATH"
