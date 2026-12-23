@@ -612,7 +612,7 @@ public enum AnnotationRenderer {
               let patch = sourceImage.cropping(to: pixelRect)
         else { return }
 
-        // 仅采样选区最外圈背景色（绝不读取内部文字像素），保证生成结果与原文字互信息为 0（任何 AI / Astra / Depix 数学上绝对无法还原！）
+        // 仅采样选区最外圈背景色（绝不读取内部文字像素）。请复核打码范围。
         let bgLuma = sampleEdgeBackgroundLuminance(of: patch)
         let isDarkBg = bgLuma < 0.52
 
@@ -625,7 +625,7 @@ public enum AnnotationRenderer {
 
         switch item.mosaicStyle {
         case .pixelate:
-            // 信息零残留「自适应商务微格马赛克」：严格按行高切出 3 排精致方格，用确定性伪随机明暗分布彻底覆盖原像素
+            // 「自适应商务微格马赛克」：严格按行高切出 3 排精致方格，用确定性伪随机明暗分布彻底覆盖原像素
             let baseGray: CGFloat = isDarkBg ? 0.19 : 0.84
             ctx.setFillColor(CGColor(gray: baseGray, alpha: 1.0))
             ctx.fill(rect)
@@ -663,7 +663,7 @@ public enum AnnotationRenderer {
             }
 
         case .blur:
-            // 信息零残留「高级磨砂胶囊遮罩」：彻底抹除原像素，用自适应低饱和斜向柔光渐变呈现 Apple 隐私磨砂质感
+            // 「高级磨砂胶囊遮罩」：彻底抹除原像素，用自适应低饱和斜向柔光渐变呈现 Apple 隐私磨砂质感
             let colorSpace = CGColorSpaceCreateDeviceRGB()
             let c1 = isDarkBg
                 ? CGColor(srgbRed: 0.18, green: 0.20, blue: 0.24, alpha: 1.0)

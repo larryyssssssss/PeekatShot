@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="PeekatShot"
-VERSION="${1:-${APP_VERSION:-1.0.0}}"
+VERSION="${1:-${APP_VERSION:-1.1.1}}"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 DMG_STAGING="$BUILD_DIR/dmg_staging"
@@ -15,7 +15,11 @@ if [[ ! -d "$APP_BUNDLE" ]]; then
     APP_VERSION="$VERSION" "$ROOT_DIR/scripts/build_app.sh"
 fi
 
-echo "==> 准备 DMG 拖拽安装目录（包含 Peekat.app 与 Applications 快捷方式）..."
+actual_version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP_BUNDLE/Contents/Info.plist")"
+[[ "$actual_version" == "$VERSION" ]] || { echo "App version mismatch: $actual_version / $VERSION"; exit 1; }
+codesign --verify --deep --strict "$APP_BUNDLE"
+
+echo "==> 准备 DMG 拖拽安装目录（包含 PeekatShot.app 与 Applications 快捷方式）..."
 rm -rf "$DMG_STAGING" "$DMG_PATH" "$LATEST_DMG_PATH"
 mkdir -p "$DMG_STAGING"
 ditto "$APP_BUNDLE" "$DMG_STAGING/$APP_NAME.app"
@@ -28,15 +32,13 @@ PeekatShot Installation Guide / 安装说明
 [English]
 1. Drag PeekatShot.app into the Applications folder.
 2. Launch PeekatShot from Applications (a viewfinder icon will appear in the menu bar).
-3. If macOS Gatekeeper blocks the first launch (unsigned open-source build), run once in Terminal:
-   xattr -cr /Applications/PeekatShot.app
+3. Verify the DMG checksum before installation. Stop if macOS reports damage.
 4. Follow the onboarding guide and drag the PeekatShot icon straight into System Settings -> Screen Recording / Accessibility.
 
 [简体中文]
 1. 将 PeekatShot.app 拖动到右侧「Applications（应用程序）」文件夹中。
 2. 从「应用程序」启动 PeekatShot（菜单栏会出现取景框图标）。
-3. 若首次打开提示「无法验证开发者」或「已损坏」，请在终端执行一次：
-   xattr -cr /Applications/PeekatShot.app
+3. 请核对安装包校验值。若系统提示文件损坏，请停止安装。
 4. 首次启动会自动弹出新手引导，可直接将 PeekatShot 图标拖进「系统设置 → 屏幕录制 / 辅助功能」秒速授权。
 EOF
 

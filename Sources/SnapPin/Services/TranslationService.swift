@@ -162,12 +162,12 @@ enum TranslationService {
             req.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
         }
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw TranslationError.networkFailed("无有效网络响应")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw TranslationError.networkFailed(extractAPIErrorMessage(from: data, statusCode: http.statusCode, baseURL: cleanBase))
+            throw TranslationError.networkFailed(PrivateRequestSession.httpMessage(http.statusCode))
         }
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -456,7 +456,7 @@ enum TranslationService {
         var req = URLRequest(url: url, timeoutInterval: 5.0)
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let json = try JSONSerialization.jsonObject(with: data) as? [Any]
         else {
@@ -486,7 +486,7 @@ enum TranslationService {
         var req = URLRequest(url: url, timeoutInterval: 4.5)
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let root = try JSONSerialization.jsonObject(with: data) as? [Any],
               let segments = root.first as? [Any]
@@ -550,12 +550,12 @@ enum TranslationService {
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw TranslationError.networkFailed("无有效网络响应")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw TranslationError.networkFailed(extractAPIErrorMessage(from: data, statusCode: http.statusCode, baseURL: normalizedBase))
+            throw TranslationError.networkFailed(PrivateRequestSession.httpMessage(http.statusCode))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
@@ -566,40 +566,6 @@ enum TranslationService {
             throw TranslationError.networkFailed("大模型返回内容为空或格式异常")
         }
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func extractAPIErrorMessage(from data: Data, statusCode: Int, baseURL: String) -> String {
-        var detail = ""
-        var code = ""
-        if let parsed = try? JSONSerialization.jsonObject(with: data) {
-            let rootObj: [String: Any]?
-            if let dict = parsed as? [String: Any] {
-                rootObj = dict
-            } else if let arr = parsed as? [[String: Any]] {
-                // Google Gemini OpenAI 兼容层报错常包裹在 JSON 数组中：[{"error": {...}}]
-                rootObj = arr.first
-            } else {
-                rootObj = nil
-            }
-            if let json = rootObj {
-                if let errObj = json["error"] as? [String: Any] {
-                    detail = (errObj["message"] as? String) ?? ""
-                    if let c = errObj["code"] as? String { code = c }
-                    else if let c = errObj["code"] as? Int { code = String(c) }
-                } else if let msg = json["message"] as? String {
-                    detail = msg
-                }
-            }
-        }
-        if detail.isEmpty, let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-            detail = String(raw.prefix(160))
-        }
-        var msg = detail.isEmpty ? "HTTP \(statusCode)" : "HTTP \(statusCode)：\(detail)"
-        if baseURL.lowercased().contains("open.bigmodel.cn"),
-           (code == "1113" || detail.contains("余额") || detail.contains("资源包")) {
-            msg += "（智谱免费模型为 glm-4-flash 或 glm-4.5-flash，可直接填入下方模型 ID）"
-        }
-        return msg
     }
 
     private static func translateViaAnthropic(
@@ -629,12 +595,12 @@ enum TranslationService {
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw TranslationError.networkFailed("Claude 无有效网络响应")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw TranslationError.networkFailed(extractAPIErrorMessage(from: data, statusCode: http.statusCode, baseURL: baseURL))
+            throw TranslationError.networkFailed(PrivateRequestSession.httpMessage(http.statusCode))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let contents = json["content"] as? [[String: Any]],

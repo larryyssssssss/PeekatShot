@@ -142,12 +142,12 @@ enum AIVisionChatService {
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw ChatError.requestFailed("无有效网络响应")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw ChatError.requestFailed(extractError(from: data, statusCode: http.statusCode))
+            throw ChatError.requestFailed(PrivateRequestSession.httpMessage(http.statusCode))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
@@ -211,12 +211,12 @@ enum AIVisionChatService {
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, resp) = try await PrivateRequestSession.shared.data(for: req)
+        let (data, resp) = try await PrivateRequestSession.data(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw ChatError.requestFailed("Claude 无有效网络响应")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw ChatError.requestFailed(extractError(from: data, statusCode: http.statusCode))
+            throw ChatError.requestFailed(PrivateRequestSession.httpMessage(http.statusCode))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let contents = json["content"] as? [[String: Any]],
@@ -226,21 +226,5 @@ enum AIVisionChatService {
             throw ChatError.requestFailed("Claude 返回内容为空")
         }
         return textOut.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func extractError(from data: Data, statusCode: Int) -> String {
-        var detail = ""
-        if let parsed = try? JSONSerialization.jsonObject(with: data) {
-            let root: [String: Any]? = (parsed as? [String: Any]) ?? (parsed as? [[String: Any]])?.first
-            if let errObj = root?["error"] as? [String: Any], let m = errObj["message"] as? String {
-                detail = m
-            } else if let m = root?["message"] as? String {
-                detail = m
-            }
-        }
-        if detail.isEmpty, let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) {
-            detail = String(raw.prefix(180))
-        }
-        return detail.isEmpty ? "HTTP \(statusCode) 请求失败" : "HTTP \(statusCode)：\(detail)"
     }
 }

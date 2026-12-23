@@ -37,20 +37,6 @@ final class UpdateCheckerService {
                 let (data, resp) = try await URLSession.shared.data(for: req)
                 guard let http = resp as? HTTPURLResponse else { return }
 
-                if http.statusCode == 404 {
-                    if interactive {
-                        presentAlert(
-                            title: L10n.t("You're up to date", zh: "当前已是最新版本"),
-                            message: L10n.t(
-                                "PeekatShot \(currentVersion) is currently the latest available version.",
-                                zh: "当前运行的 PeekatShot \(currentVersion) 已是最新版本。"
-                            ),
-                            downloadURL: nil
-                        )
-                    }
-                    return
-                }
-
                 guard (200...299).contains(http.statusCode) else {
                     if interactive {
                         presentAlert(

@@ -105,8 +105,7 @@ public struct TranslationProviderConfig: Codable, Equatable, Sendable {
     public var isConfigured: Bool {
         let hasURL = !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasKeyOrLocal = !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || baseURL.contains("127.0.0.1")
-            || baseURL.contains("localhost")
+            || ["localhost", "127.0.0.1", "[::1]", "::1"].contains(URL(string: baseURL)?.host?.lowercased() ?? "")
         return hasURL && hasKeyOrLocal
     }
 }
@@ -194,7 +193,7 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(aiVisionReasoningEffort.rawValue, forKey: keyPrefix + "aiVisionReasoningEffort") }
     }
 
-    /// 解析当前「向 AI 提问」实际使用的配置（优先用独立配置的 AI 提问平台+模型，未配置时自动回退至首选云端平台）
+    /// 解析当前「向 AI 提问」实际使用的配置，只允许明确选择的服务商
     public var resolvedAIVisionConfig: (providerID: String, baseURL: String, apiKey: String, model: String)? {
         if let pid = aiVisionProviderID, let cfg = providerConfigs[pid], cfg.isConfigured {
             let model = aiVisionModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -203,17 +202,14 @@ public final class AppSettings: ObservableObject {
                 return (pid, cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines), cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines), finalModel)
             }
         }
-        if let first = activeCloudFailoverChain.first {
-            return (first.providerID, first.config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines), first.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines), first.config.model.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        if let any = providerConfigs.first(where: { $0.value.isConfigured && !$0.value.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            return (any.key, any.value.baseURL.trimmingCharacters(in: .whitespacesAndNewlines), any.value.apiKey.trimmingCharacters(in: .whitespacesAndNewlines), any.value.model.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
         return nil
     }
     /// 按平台 ID 独立持久化每个厂商的 Base URL / API Key / Model / 可用状态
-    @Published public var providerConfigs: [String: TranslationProviderConfig] {
-        didSet { saveProviderConfigs() }
+    private let vault: ProviderVault
+    private var vaultUnavailable = false
+    @Published public private(set) var credentialWarning: String?
+    @Published public private(set) var providerConfigs: [String: TranslationProviderConfig] {
+        didSet { if oldValue != providerConfigs { saveProviderConfigs() } }
     }
     /// 用户创建的多个自定义服务平台列表（每个独立保存名称、Base URL、API Key、模型，可用于翻译或单独用于 AI 提问）
     @Published public var customProviders: [CustomProviderEntry] {
@@ -292,7 +288,15 @@ public final class AppSettings: ObservableObject {
         activeCloudConfig?.model ?? ""
     }
 
-    public init(defaults: UserDefaults = .standard) {
+    public convenience init(defaults: UserDefaults = .standard) {
+        let key = "com.snappin.settings.vaultID"
+        let account = defaults.string(forKey: key) ?? UUID().uuidString
+        defaults.set(account, forKey: key)
+        self.init(defaults: defaults, vault: KeychainProviderVault(account: account))
+    }
+
+    init(defaults: UserDefaults, vault: ProviderVault) {
+        self.vault = vault
         self.defaults = defaults
 
         if let data = defaults.data(forKey: keyPrefix + "hotKeys"),
@@ -345,8 +349,21 @@ public final class AppSettings: ObservableObject {
             loadedCustomProviders = decodedCustom
         }
 
-        if let data = defaults.data(forKey: keyPrefix + "providerConfigs"),
-           let decoded = try? JSONDecoder().decode([String: TranslationProviderConfig].self, from: data) {
+        let secured = defaults.bool(forKey: keyPrefix + "securedProviders")
+        var loaded: [String: TranslationProviderConfig]?
+        do {
+            if secured {
+                guard let data = try vault.read() else { throw CocoaError(.fileReadNoSuchFile) }
+                loaded = try JSONDecoder().decode([String: TranslationProviderConfig].self, from: data)
+            } else if let data = defaults.data(forKey: keyPrefix + "providerConfigs") {
+                loaded = try JSONDecoder().decode([String: TranslationProviderConfig].self, from: data)
+            }
+        } catch {
+            vaultUnavailable = true
+            loaded = [:]
+            credentialWarning = "无法读取服务商配置。已保留原数据，请检查钥匙串权限后重启。"
+        }
+        if let decoded = loaded {
             self.providerConfigs = decoded
             // 若旧版存在单一 "custom" 配置，自动同步到 customProviders 列表以便多自定义统一管理
             if decoded["custom"] != nil && !loadedCustomProviders.contains(where: { $0.id == "custom" }) {
@@ -414,10 +431,12 @@ public final class AppSettings: ObservableObject {
                 self.translationSlots = []
             }
             if !migrated.isEmpty {
-                saveProviderConfigs()
                 defaults.set(activeID, forKey: keyPrefix + "activeCloudProviderID")
                 defaults.set(self.cloudProviderPriority, forKey: keyPrefix + "cloudProviderPriority")
             }
+        }
+        if !secured && !vaultUnavailable && (!providerConfigs.isEmpty || defaults.object(forKey: keyPrefix + "customTranslateAPIKey") != nil) {
+            saveProviderConfigs()
         }
     }
 
@@ -522,8 +541,25 @@ public final class AppSettings: ObservableObject {
     }
 
     private func saveProviderConfigs() {
-        if let data = try? JSONEncoder().encode(providerConfigs) {
-            defaults.set(data, forKey: keyPrefix + "providerConfigs")
+        guard !vaultUnavailable else { return }
+        let secured = keyPrefix + "securedProviders"
+        let prefs = keyPrefix + "providerConfigs"
+        do {
+            let data = try JSONEncoder().encode(providerConfigs)
+            if providerConfigs.values.contains(where: { !$0.apiKey.isEmpty }) {
+                try vault.write(data)
+                guard try vault.read() == data else { throw CocoaError(.fileWriteUnknown) }
+                defaults.set(true, forKey: secured)
+                defaults.removeObject(forKey: prefs)
+            } else {
+                if defaults.bool(forKey: secured) { try vault.remove() }
+                defaults.set(data, forKey: prefs)
+                defaults.set(false, forKey: secured)
+            }
+            defaults.removeObject(forKey: keyPrefix + "customTranslateAPIKey")
+            credentialWarning = nil
+        } catch {
+            credentialWarning = "钥匙串保存失败。请检查权限，当前修改可能仅在本次运行有效，旧配置尚未清理。"
         }
     }
 

@@ -19,6 +19,8 @@ final class HistoryTests: XCTestCase {
         let restored = HistoryManager(directory: dir)
         XCTAssertEqual(restored.items.map(\.id), [first.id])
         XCTAssertEqual(restored.items.first?.ocrText, "updated")
+        XCTAssertEqual(restored.loadThumbnail(for: first, maxPixelSize: 16)?.size.width, 16)
+        XCTAssertEqual(restored.loadThumbnail(for: first, maxPixelSize: 32)?.size.width, 32)
         XCTAssertFalse(FileManager.default.fileExists(atPath: history.imageURL(for: second).path))
         for _ in 0..<8 { history.record(cgImage: image, source: .screenshot) }
         history.clearAll()

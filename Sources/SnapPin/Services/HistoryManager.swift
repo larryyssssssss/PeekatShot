@@ -38,7 +38,13 @@ final class HistoryManager: ObservableObject {
     let baseDirectory: URL
     private let metadataURL: URL
     private let fileManager = FileManager.default
-    private var thumbnailCache: [UUID: NSImage] = [:]
+    private var thumbnailSizes: [UUID: Set<CGFloat>] = [:]
+    private let thumbnailCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.totalCostLimit = 24 * 1024 * 1024
+        cache.countLimit = 100
+        return cache
+    }()
 
     // PNG、删除与索引共用 FIFO，避免旧快照覆盖 OCR 更新或清空操作。
     private let storage = DispatchQueue(label: "SnapPin.history.storage", qos: .utility)
@@ -124,7 +130,8 @@ final class HistoryManager: ObservableObject {
 
     func loadThumbnail(for item: HistoryItem, maxPixelSize: CGFloat = 420) -> NSImage? {
         if pending[item.id] != nil { return loadNSImage(for: item) }
-        if let cached = thumbnailCache[item.id] {
+        let key = "\(item.id.uuidString)-\(maxPixelSize)" as NSString
+        if let cached = thumbnailCache.object(forKey: key) {
             return cached
         }
         let url = imageURL(for: item)
@@ -138,10 +145,8 @@ final class HistoryManager: ObservableObject {
             return loadNSImage(for: item)
         }
         let img = NSImage(cgImage: thumbCG, size: NSSize(width: thumbCG.width, height: thumbCG.height))
-        if thumbnailCache.count >= 80 {
-            thumbnailCache.removeAll()
-        }
-        thumbnailCache[item.id] = img
+        thumbnailSizes[item.id, default: []].insert(maxPixelSize)
+        thumbnailCache.setObject(img, forKey: key, cost: thumbCG.bytesPerRow * thumbCG.height)
         return img
     }
 
@@ -156,6 +161,9 @@ final class HistoryManager: ObservableObject {
     }
 
     private func removeFile(_ item: HistoryItem) {
+        for size in thumbnailSizes.removeValue(forKey: item.id) ?? [] {
+            thumbnailCache.removeObject(forKey: "\(item.id.uuidString)-\(size)" as NSString)
+        }
         pending.removeValue(forKey: item.id)
         let url = imageURL(for: item)
         storage.async {
@@ -172,7 +180,6 @@ final class HistoryManager: ObservableObject {
     func delete(_ item: HistoryItem) {
         guard let item = items.first(where: { $0.id == item.id }) else { return }
         removeFile(item)
-        thumbnailCache.removeValue(forKey: item.id)
         items.removeAll { $0.id == item.id }
         saveMetadata()
     }
@@ -181,7 +188,7 @@ final class HistoryManager: ObservableObject {
         for item in items {
             removeFile(item)
         }
-        thumbnailCache.removeAll()
+        thumbnailCache.removeAllObjects()
         items.removeAll()
         saveMetadata()
     }
@@ -192,7 +199,6 @@ final class HistoryManager: ObservableObject {
         while items.count > maxCount {
             let removed = items.removeLast()
             removeFile(removed)
-            thumbnailCache.removeValue(forKey: removed.id)
         }
         if save { saveMetadata() }
     }

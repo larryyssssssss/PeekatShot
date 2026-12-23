@@ -61,3 +61,14 @@ final class RequestLifecycleTests: XCTestCase {
         XCTAssertFalse(config.httpShouldSetCookies)
     }
 }
+
+extension RequestLifecycleTests {
+    func testPrivateEndpoints() throws {
+        for address in ["https://example.org/api", "http://localhost:11434", "http://127.0.0.1/v1", "http://[::1]/v1"] {
+            XCTAssertTrue(PrivateRequestSession.allows(try XCTUnwrap(URL(string: address))))
+        }
+        for address in ["http://localhost.example.org", "http://example.org/127.0.0.1", "https://user@example.org", "file:///tmp"] {
+            XCTAssertFalse(PrivateRequestSession.allows(try XCTUnwrap(URL(string: address))))
+        }
+    }
+}

@@ -220,7 +220,7 @@ private struct OnboardingRootView: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                featureCard(icon: "viewfinder", title: "智能截屏与贴图", desc: "控件级吸附、荧光笔对齐、零残留防 AI 还原马赛克")
+                featureCard(icon: "viewfinder", title: "智能截屏与贴图", desc: "控件级吸附、荧光笔对齐、可复核的隐私打码")
                 featureCard(icon: "text.viewfinder", title: "离线 OCR 与表格", desc: "Apple Vision 本地识字、智能分段、一键转 Excel/MD")
                 featureCard(icon: "translate", title: "双引擎极速翻译", desc: "Apple 本地离线 + 3 槽云端容灾、划词查意与朗读")
                 featureCard(icon: "sparkles", title: "向 AI 提问", desc: "纯文字自动直发省流、置顶贴图浮窗、本地会话清单")
@@ -387,7 +387,7 @@ private struct OnboardingRootView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(SnapPinTheme.success)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("1. 开启 Apple 原生本地离线翻译（~80ms · 永久免费）")
+                    Text("1. 开启 Apple 原生本地离线翻译（需安装语言包）")
                         .font(.system(size: 13, weight: .semibold))
                     Text("macOS 15+ 内置离线神经翻译引擎。点击右侧按钮前往「系统设置 → 通用 → 语言与地区 → 翻译语言」下载「中文（简体）」与「英文」离线包，即可断网极速翻译。")
                         .font(.caption)
@@ -414,7 +414,7 @@ private struct OnboardingRootView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("2. 配置 AI 模型库（用于云端精翻 & 截屏向 AI 提问）")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("内置智谱清言（含免费 glm-4-flash）、Google Gemini（含免费 gemini-3.1-flash-lite）、DeepSeek、OpenAI、Claude 及多自定义中转站。所有 API Key 仅保存在你的本机，绝不上传第三方服务器。")
+                    Text("内置智谱清言（含免费 glm-4-flash）、Google Gemini（含免费 gemini-3.1-flash-lite）、DeepSeek、OpenAI、Claude 及多自定义中转站。密钥保存在本机钥匙串。联网请求会将所需内容和凭据发送至选定的服务商。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -429,9 +429,9 @@ private struct OnboardingRootView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("3. 零残留隐私打码（防 AI 还原）")
+                    Text("3. 隐私打码与复核")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("首次在截屏中点击隐私打码（快捷键 X）时会引导勾选打码规则（手机号、姓名、地址、API Key、Base URL、密码等），采用信息零残留不可逆微格覆写。")
+                    Text("首次在截屏中点击隐私打码（快捷键 X）时会引导勾选打码规则（手机号、姓名、地址、API Key、Base URL、密码等），请预览并检查漏选区域后再分享。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
