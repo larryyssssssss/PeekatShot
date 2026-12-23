@@ -66,83 +66,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Status Bar
 
-    private lazy var peekatStatusIcon: NSImage = makePeekatStatusBarIcon()
+    private var defaultStatusIcon: NSImage? {
+        let img = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "PeekatShot")
+        img?.isTemplate = true
+        return img
+    }
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = peekatStatusIcon
+            if let img = defaultStatusIcon {
+                button.image = img
+            } else {
+                button.title = "PS"
+            }
             button.toolTip = L10n.t("PeekatShot — Capture, Pin, Translate & Ask AI", zh: "PeekatShot — 截屏、贴图、翻译与 AI 助手")
         }
 
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-    }
-
-    /// 绘制 PeekatShot 专属极简线稿菜单栏模板图标（纯线条描边，不糊不黑，与系统控制中心 / OpenAI / 小鸟图标同样清爽通透）
-    private func makePeekatStatusBarIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let img = NSImage(size: size, flipped: false) { _ in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            ctx.setAllowsAntialiasing(true)
-            ctx.setShouldAntialias(true)
-
-            ctx.setStrokeColor(NSColor.black.cgColor)
-            ctx.setFillColor(NSColor.black.cgColor)
-            ctx.setLineWidth(1.5)
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
-
-            let ledgeY: CGFloat = 2.6
-
-            // 1. 底部桌面沿轻盈横线
-            ctx.move(to: CGPoint(x: 2.0, y: ledgeY))
-            ctx.addLine(to: CGPoint(x: 16.0, y: ledgeY))
-            ctx.strokePath()
-
-            // 2. 纯线稿探头猫鼬轮廓（无实心黑块，通透明快）
-            let outline = CGMutablePath()
-            outline.move(to: CGPoint(x: 4.9, y: ledgeY))
-            outline.addCurve(
-                to: CGPoint(x: 4.1, y: 10.2),
-                control1: CGPoint(x: 4.8, y: 5.5),
-                control2: CGPoint(x: 3.9, y: 8.0)
-            )
-            // 左耳外弧（轻巧贴顶，不低垂）
-            outline.addCurve(
-                to: CGPoint(x: 5.5, y: 13.6),
-                control1: CGPoint(x: 2.6, y: 11.4),
-                control2: CGPoint(x: 3.6, y: 13.8)
-            )
-            // 圆润头顶
-            outline.addCurve(
-                to: CGPoint(x: 12.5, y: 13.6),
-                control1: CGPoint(x: 7.4, y: 15.2),
-                control2: CGPoint(x: 10.6, y: 15.2)
-            )
-            // 右耳外弧
-            outline.addCurve(
-                to: CGPoint(x: 13.9, y: 10.2),
-                control1: CGPoint(x: 14.4, y: 13.8),
-                control2: CGPoint(x: 15.4, y: 11.4)
-            )
-            outline.addCurve(
-                to: CGPoint(x: 13.1, y: ledgeY),
-                control1: CGPoint(x: 14.1, y: 8.0),
-                control2: CGPoint(x: 13.2, y: 5.5)
-            )
-            ctx.addPath(outline)
-            ctx.strokePath()
-
-            // 3. 通透脸内的两枚清澈小圆眼（1.9pt）
-            ctx.fillEllipse(in: CGRect(x: 6.0, y: 8.6, width: 1.9, height: 2.0))
-            ctx.fillEllipse(in: CGRect(x: 10.1, y: 8.6, width: 1.9, height: 2.0))
-
-            return true
-        }
-        img.isTemplate = true
-        return img
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -341,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             privacyImg?.isTemplate = true
             statusItem.button?.image = privacyImg
         } else {
-            statusItem.button?.image = peekatStatusIcon
+            statusItem.button?.image = defaultStatusIcon
         }
         ToastHUD.shared.show(
             CapturePrivacy.enabled
