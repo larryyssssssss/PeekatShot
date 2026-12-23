@@ -231,22 +231,4 @@ final class HistoryManager: ObservableObject {
         return rename(staging.path, url.path) == 0
     }
 
-    nonisolated static func writeImage(cgImage: CGImage, to url: URL, format: ImageSaveFormat, jpegQuality: Double) -> Bool {
-        let utType: UTType
-        var props: [CFString: Any] = [:]
-        switch format {
-        case .png:
-            utType = .png
-        case .jpeg:
-            utType = .jpeg
-            props[kCGImageDestinationLossyCompressionQuality] = jpegQuality
-        case .tiff:
-            utType = .tiff
-        }
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, utType.identifier as CFString, 1, nil) else {
-            return false
-        }
-        CGImageDestinationAddImage(dest, cgImage, props.isEmpty ? nil : props as CFDictionary)
-        return CGImageDestinationFinalize(dest)
-    }
 }

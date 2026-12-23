@@ -275,30 +275,20 @@ final class CaptureCoordinator {
         panel.nameFieldStringValue = defaultName
         panel.directoryURL = URL(fileURLWithPath: settings.defaultSaveDirectory)
         panel.canCreateDirectories = true
-        panel.allowedContentTypes = {
-            switch format {
-            case .png:  return [.png]
-            case .jpeg: return [.jpeg]
-            case .tiff: return [.tiff]
-            }
-        }()
+        let export = ImageExportAccessory(image: cgImage, format: format, jpegQuality: settings.jpegQuality, protecting: original)
+        export.install(in: panel)
+        defer { export.cancel() }
 
         NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url {
-            if let original, original.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
-                ToastHUD.shared.show(L10n.t("Choose a different filename for the copy", zh: "请使用不同的文件名保存副本"))
-                return false
-            }
-            let ext = url.pathExtension.lowercased()
-            let chosenFormat: ImageSaveFormat = (ext == "jpg" || ext == "jpeg") ? .jpeg : (ext == "tif" || ext == "tiff" ? .tiff : format)
-            if HistoryManager.writeImage(cgImage: cgImage, to: url, format: chosenFormat, jpegQuality: settings.jpegQuality) {
-                SoundFeedback.play(.save)
-                ToastHUD.shared.show(L10n.t("Saved to \(url.lastPathComponent)", zh: "已保存至 \(url.lastPathComponent)"), symbol: "square.and.arrow.down.fill")
-                return true
-            } else {
-                SoundFeedback.play(.error)
-                ToastHUD.shared.show(L10n.t("Could not save the image", zh: "保存图片失败"), symbol: "exclamationmark.triangle.fill", accent: .systemRed)
-            }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        do {
+            try export.write(to: url)
+            SoundFeedback.play(.save)
+            ToastHUD.shared.show(L10n.t("Saved to \(url.lastPathComponent)", zh: "已保存至 \(url.lastPathComponent)"), symbol: "square.and.arrow.down.fill")
+            return true
+        } catch {
+            SoundFeedback.play(.error)
+            ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .systemRed)
         }
         return false
     }
