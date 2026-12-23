@@ -1,0 +1,321 @@
+import Foundation
+import AppKit
+import SwiftUI
+
+/// 截图历史回溯窗口控制器
+@MainActor
+final class HistoryWindowController {
+    static let shared = HistoryWindowController()
+
+    private var window: NSWindow?
+
+    private init() {}
+
+    func show() {
+        if let existing = window {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let hosting = NSHostingController(rootView: HistoryExplorerView().tint(SnapPinTheme.accent))
+        let win = NSWindow(contentViewController: hosting)
+        win.title = "SnapPin · 截图历史回溯"
+        win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        win.setContentSize(NSSize(width: 820, height: 540))
+        win.minSize = NSSize(width: 640, height: 420)
+        win.isReleasedWhenClosed = false
+        SnapPinTheme.configureWindow(win)
+        win.center()
+        window = win
+
+        NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct HistoryExplorerView: View {
+    @ObservedObject private var manager = HistoryManager.shared
+    @State private var searchText: String = ""
+    @State private var selectedID: UUID?
+    @State private var showClearConfirm = false
+
+    private var filteredItems: [HistoryItem] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return manager.items }
+        return manager.items.filter { item in
+            if item.source.badgeTitle.lowercased().contains(q) { return true }
+            if "\(item.pixelWidth)x\(item.pixelHeight)".contains(q) { return true }
+            if let ocr = item.ocrText, ocr.lowercased().contains(q) { return true }
+            return false
+        }
+    }
+
+    private var selectedItem: HistoryItem? {
+        if let id = selectedID, let found = filteredItems.first(where: { $0.id == id }) {
+            return found
+        }
+        return filteredItems.first
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 顶部工具栏
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("搜索 OCR 识别文字、尺寸或类型...", text: $searchText)
+                        .textFieldStyle(.plain)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+
+                Text("共 \(filteredItems.count) 条")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button(role: .destructive) {
+                    showClearConfirm = true
+                } label: {
+                    Label("清空历史", systemImage: "trash")
+                }
+                .disabled(manager.items.isEmpty)
+            }
+            .padding(12)
+
+            Divider()
+
+            if filteredItems.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.tertiary)
+                    Text(manager.items.isEmpty ? "还没有截图历史" : "没有匹配的历史记录")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                    Text("每次复制、保存、贴图或 OCR 都会自动归档到这里，方便随时回溯。")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HSplitView {
+                    // 左侧缩略图列表
+                    List(filteredItems, selection: $selectedID) { item in
+                        HistoryRowView(item: item)
+                            .tag(item.id)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                selectedID = item.id
+                            }
+                    }
+                    .listStyle(.inset)
+                    .frame(minWidth: 250, idealWidth: 280, maxWidth: 340)
+
+                    // 右侧高清预览与快捷动作
+                    if let current = selectedItem {
+                        HistoryDetailPane(item: current)
+                            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        }
+        .confirmationDialog("确定清空全部截图历史吗？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清空全部", role: .destructive) {
+                manager.clearAll()
+                selectedID = nil
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("该操作将删除本地缓存的所有历史截图文件且不可恢复。")
+        }
+    }
+}
+
+private struct HistoryRowView: View {
+    let item: HistoryItem
+
+    private static let dateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "MM-dd HH:mm:ss"
+        return df
+    }()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let thumb = HistoryManager.shared.loadThumbnail(for: item, maxPixelSize: 160) {
+                Image(nsImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 64, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 0.75)
+                    )
+            } else {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.secondary.opacity(0.15))
+                    .frame(width: 64, height: 46)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.source.badgeTitle)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.accentColor.opacity(0.16), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
+
+                    Text("\(item.pixelWidth) × \(item.pixelHeight)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.primary)
+                }
+
+                Text(Self.dateFormatter.string(from: item.createdAt))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if let ocr = item.ocrText, !ocr.isEmpty {
+                    Text(ocr.replacingOccurrences(of: "\n", with: " "))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+private struct HistoryDetailPane: View {
+    let item: HistoryItem
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 预览区
+            ZStack {
+                Color.black.opacity(0.06)
+                if let img = HistoryManager.shared.loadNSImage(for: item) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(18)
+                        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let ocr = item.ocrText, !ocr.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Label("已提取 OCR 文字", systemImage: "doc.text.viewfinder")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("复制文字") {
+                            let pb = NSPasteboard.general
+                            pb.clearContents()
+                            pb.setString(ocr, forType: .string)
+                            SoundFeedback.play(.copy)
+                            ToastHUD.shared.show("已复制历史 OCR 文本")
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                    }
+                    ScrollView {
+                        Text(ocr)
+                            .font(.caption)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 72)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(nsColor: .controlBackgroundColor))
+            }
+
+            Divider()
+
+            // 操作按钮栏
+            HStack(spacing: 10) {
+                Button {
+                    if let cg = HistoryManager.shared.loadCGImage(for: item) {
+                        PinManager.shared.pin(cgImage: cg)
+                        SoundFeedback.play(.pin)
+                    }
+                } label: {
+                    Label("重新贴图", systemImage: "pin.fill")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    if let cg = HistoryManager.shared.loadCGImage(for: item) {
+                        CaptureCoordinator.copyImageToPasteboard(cg)
+                        SoundFeedback.play(.copy)
+                        ToastHUD.shared.show("已复制到剪贴板")
+                    }
+                } label: {
+                    Label("复制图片", systemImage: "doc.on.doc")
+                }
+
+                Button {
+                    guard let cg = HistoryManager.shared.loadCGImage(for: item) else { return }
+                    Task {
+                        do {
+                            let res = try await OCRService.recognizeText(in: cg, accurate: true)
+                            if !res.fullText.isEmpty {
+                                HistoryManager.shared.updateOCRText(res.fullText, for: item.id)
+                            }
+                            OCRResultWindowController.shared.present(cgImage: cg, result: res, historyItemID: item.id)
+                        } catch {
+                            ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .systemRed)
+                        }
+                    }
+                } label: {
+                    Label("OCR 识字", systemImage: "doc.text.viewfinder")
+                }
+
+                Button {
+                    if let cg = HistoryManager.shared.loadCGImage(for: item) {
+                        BeautifyWindowController.shared.present(cgImage: cg)
+                    }
+                } label: {
+                    Label("美化", systemImage: "sparkles")
+                }
+
+                Button {
+                    if let cg = HistoryManager.shared.loadCGImage(for: item) {
+                        CaptureCoordinator.presentSavePanel(for: cg)
+                    }
+                } label: {
+                    Label("另存为", systemImage: "square.and.arrow.down")
+                }
+
+                Spacer()
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([HistoryManager.shared.imageURL(for: item)])
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .help("在访达中显示原始文件")
+
+                Button(role: .destructive) {
+                    HistoryManager.shared.delete(item)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help("删除此记录")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+    }
+}

@@ -1,0 +1,32 @@
+# Swift / Xcode / Build Artifacts
+.build/
+.swiftpm/
+build/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+*.dmg
+*.pkg
+*.zip
+
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Local Secrets & Environment
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.mobileprovision
+secrets/
+
+# Internal Research / Reference Notes (Excluded from public open-source repo)
+docs/rea-reference-architecture.md
+
+# Wrangler / Cloudflare Local Cache
+.wrangler/
+node_modules/

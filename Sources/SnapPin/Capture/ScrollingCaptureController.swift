@@ -1,0 +1,826 @@
+import Foundation
+import AppKit
+import SwiftUI
+import ScreenCaptureKit
+import CoreGraphics
+import CoreMedia
+import CoreVideo
+import SnapPinCore
+
+/// 滚动长截图控制器：
+/// - 全屏暗色遮罩 + 亮色镂空选区，一眼区分当前正在截取的区域
+/// - 控制面板层级（.statusBar + 2）严格高于暗色遮罩（.floating + 1），永远清晰高亮、绝不被遮挡！
+/// - 开始滚动前支持拖拽 8 个缩放手柄微调范围，滚轮一滚或点按钮即锁定开录
+@MainActor
+final class ScrollingCaptureController {
+    static let shared = ScrollingCaptureController()
+
+    private var overlayWindow: ScrollOverlayWindow?
+    private var overlayView: ScrollDimMaskView?
+    private var controlWindow: NSPanel?
+    private var stream: SCStream?
+    private var streamOutput: ScrollStreamOutput?
+    private var stitchTimer: Timer?
+
+    private var initialCapture: DisplayCapture?
+    private var isAdjusting = true
+    private var isAutoScrolling = false
+    private var isStitching = false
+    private var idleTickCount = 0
+
+    private var targetScreenFrame: CGRect = .zero
+    private var targetLocalRect: CGRect = .zero
+
+    private var stitchedImage: CGImage?
+    private var frameCount: Int = 0
+    private let panelState = ScrollControlPanelState()
+
+    private let latestFrameBox = LatestFrameBox()
+
+    private init() {}
+
+    var isActive: Bool { overlayWindow != nil }
+
+    func start() {
+        guard !isActive else { return }
+        guard PermissionService.shared.ensureScreenRecordingPermissionForCapture() else { return }
+
+        ToastHUD.shared.show("请框选需要滚动截长图的区域（支持智能吸附）", symbol: "arrow.down.doc", accent: .systemCyan, duration: 2.2)
+
+        CaptureCoordinator.shared.startCapture(mode: .regionPicker { [weak self] displayCapture, localRect in
+            self?.beginSession(displayCapture: displayCapture, localRect: localRect)
+        })
+    }
+
+    func beginSession(displayCapture: DisplayCapture, localRect: CGRect) {
+        stopAndCleanup()
+
+        initialCapture = displayCapture
+        targetScreenFrame = displayCapture.screenFrame
+        targetLocalRect = localRect
+        isAdjusting = true
+        isAutoScrolling = false
+        frameCount = 1
+        idleTickCount = 0
+        latestFrameBox.clear()
+
+        guard updateInitialCropFromRect(localRect) else {
+            ToastHUD.shared.show("选区过小，无法开始滚动长截图", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+            return
+        }
+
+        let globalFrame = CoordinateConverter.viewLocalToAppKitGlobal(
+            localRect: localRect,
+            screenAppKitFrame: displayCapture.screenFrame
+        )
+        showDimOverlayWindow(screenFrame: displayCapture.screenFrame, initialLocalRect: localRect)
+        showControlPanel(beside: globalFrame, screenFrame: displayCapture.screenFrame)
+        updateControlUI()
+    }
+
+    @discardableResult
+    private func updateInitialCropFromRect(_ localRect: CGRect) -> Bool {
+        guard let capture = initialCapture else { return false }
+        let pixelRect = CoordinateConverter.viewLocalToImagePixelRect(
+            localRect: localRect,
+            scaleFactor: capture.scaleFactor,
+            imagePixelWidth: capture.cgImage.width,
+            imagePixelHeight: capture.cgImage.height
+        )
+        guard pixelRect.width >= 16, pixelRect.height >= 16,
+              let crop = capture.cgImage.cropping(to: pixelRect)
+        else { return false }
+        stitchedImage = crop
+        return true
+    }
+
+    private func lockRegionAndStartCapture(autoScroll: Bool) {
+        guard isAdjusting, let capture = initialCapture else { return }
+        guard updateInitialCropFromRect(targetLocalRect), let initialImg = stitchedImage else {
+            ToastHUD.shared.show("选区过小，请先拉大选区", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+            return
+        }
+
+        isAdjusting = false
+        frameCount = 1
+        idleTickCount = 0
+        latestFrameBox.clear()
+
+        overlayView?.isAdjusting = false
+        overlayView?.needsDisplay = true
+        overlayWindow?.ignoresMouseEvents = true
+
+        startHardwareStream(
+            displayID: capture.displayID,
+            localRect: targetLocalRect,
+            pixelWidth: initialImg.width,
+            pixelHeight: initialImg.height
+        )
+
+        stitchTimer?.invalidate()
+        stitchTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.performStitchTick()
+            }
+        }
+
+        if autoScroll {
+            startAutoScrollInternal()
+        }
+        updateControlUI()
+    }
+
+    private func startHardwareStream(displayID: CGDirectDisplayID, localRect: CGRect, pixelWidth: Int, pixelHeight: Int) {
+        let excludedIDs = Set([overlayWindow?.windowNumber, controlWindow?.windowNumber].compactMap { $0 })
+        let frameBox = latestFrameBox
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else { return }
+                let excluded = content.windows.filter { excludedIDs.contains(Int($0.windowID)) }
+                let filter = SCContentFilter(display: scDisplay, excludingWindows: excluded)
+
+                let config = SCStreamConfiguration()
+                config.sourceRect = localRect
+                config.width = max(pixelWidth, 16)
+                config.height = max(pixelHeight, 16)
+                config.scalesToFit = false
+                config.showsCursor = false
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 8)
+                config.pixelFormat = kCVPixelFormatType_32BGRA
+                config.queueDepth = 3
+
+                let output = ScrollStreamOutput { cgImage in
+                    frameBox.set(cgImage)
+                }
+                let scStream = SCStream(filter: filter, configuration: config, delegate: nil)
+                let q = DispatchQueue(label: "com.snappin.scroll.stream", qos: .userInitiated)
+                try scStream.addStreamOutput(output, type: .screen, sampleHandlerQueue: q)
+                try await scStream.startCapture()
+
+                self.streamOutput = output
+                self.stream = scStream
+            } catch {
+                ToastHUD.shared.show("滚动采集流启动失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
+            }
+        }
+    }
+
+    private func showDimOverlayWindow(screenFrame: CGRect, initialLocalRect: CGRect) {
+        let panel = ScrollOverlayWindow(
+            contentRect: screenFrame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.level = .floating + 1
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.onEscape = { [weak self] in self?.cancelSession() }
+        panel.onEnter = { [weak self] in self?.finishCopy() }
+
+        let view = ScrollDimMaskView(
+            frame: NSRect(origin: .zero, size: screenFrame.size),
+            selectionRect: initialLocalRect,
+            onRectChanged: { [weak self] newLocalRect in
+                guard let self, self.isAdjusting else { return }
+                self.targetLocalRect = newLocalRect
+                if self.updateInitialCropFromRect(newLocalRect) {
+                    self.updateControlUI()
+                }
+                self.controlWindow?.orderFrontRegardless()
+            },
+            onScrollWheelStart: { [weak self] in
+                guard let self, self.isAdjusting else { return }
+                self.lockRegionAndStartCapture(autoScroll: false)
+            }
+        )
+        panel.contentView = view
+        panel.orderFrontRegardless()
+        overlayView = view
+        overlayWindow = panel
+    }
+
+    private func showControlPanel(beside targetGlobalRect: CGRect, screenFrame: CGRect) {
+        let panelW: CGFloat = 258
+        let panelH: CGFloat = 342
+
+        var x = targetGlobalRect.maxX + 14
+        if x + panelW > screenFrame.maxX - 10 {
+            x = targetGlobalRect.minX - panelW - 14
+        }
+        if x < screenFrame.minX + 10 {
+            x = screenFrame.maxX - panelW - 14
+        }
+        let y = min(max(targetGlobalRect.midY - panelH / 2, screenFrame.minY + 24), screenFrame.maxY - panelH - 24)
+
+        let hosting = NSHostingController(rootView: ScrollControlHUDView(
+            state: panelState,
+            onManualScroll: { [weak self] in self?.lockRegionAndStartCapture(autoScroll: false) },
+            onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
+            onCopy: { [weak self] in self?.finishCopy() },
+            onPin: { [weak self] in self?.finishPin() },
+            onBeautify: { [weak self] in self?.finishBeautify() },
+            onSave: { [weak self] in self?.finishSave() },
+            onCancel: { [weak self] in self?.cancelSession() }
+        ))
+
+        let panel = NSPanel(
+            contentRect: NSRect(x: x, y: y, width: panelW, height: panelH),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        // 严格高于暗色遮罩（.floating + 1），确保控制面板永远高亮清晰、绝不被遮罩覆盖！
+        panel.level = .statusBar + 2
+        panel.hasShadow = true
+        panel.isFloatingPanel = true
+        panel.isMovableByWindowBackground = true
+        panel.minSize = NSSize(width: panelW, height: panelH)
+        panel.maxSize = NSSize(width: panelW, height: panelH)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentViewController = hosting
+        panel.orderFrontRegardless()
+        controlWindow = panel
+    }
+
+    private func performStitchTick() {
+        guard !isAdjusting, !isStitching, let currentBase = stitchedImage else { return }
+
+        if isAutoScrolling {
+            sendSyntheticScrollDown()
+        }
+
+        guard let nextFrame = latestFrameBox.takeLatest() else { return }
+        isStitching = true
+
+        Task { [weak self] in
+            let stitched = await Task.detached(priority: .userInitiated) {
+                ImageStitcher.appendVertically(base: currentBase, nextFrame: nextFrame)
+            }.value
+
+            await MainActor.run {
+                guard let self else { return }
+                self.isStitching = false
+                guard self.isActive else { return }
+                if let res = stitched {
+                    self.stitchedImage = res.image
+                    self.frameCount += 1
+                    self.idleTickCount = 0
+                    self.updateControlUI()
+                } else if self.isAutoScrolling {
+                    self.idleTickCount += 1
+                    if self.idleTickCount >= 6 {
+                        self.isAutoScrolling = false
+                        self.updateControlUI()
+                        ToastHUD.shared.show("已滚动到底部，自动停止", symbol: "checkmark.circle", accent: .systemGreen)
+                    }
+                }
+            }
+        }
+    }
+
+    private func sendSyntheticScrollDown() {
+        let mouseAppKit = NSEvent.mouseLocation
+        if let ctrlFrame = controlWindow?.frame, ctrlFrame.insetBy(dx: -12, dy: -12).contains(mouseAppKit) {
+            isAutoScrolling = false
+            updateControlUI()
+            return
+        }
+
+        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreenFrame.height
+        let centerLocal = CGPoint(x: targetLocalRect.midX, y: targetLocalRect.midY)
+        let quartzPt = CoordinateConverter.viewLocalToQuartz(
+            localPoint: centerLocal,
+            screenAppKitFrame: targetScreenFrame,
+            primaryScreenHeight: primaryH
+        )
+        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -140, wheel2: 0, wheel3: 0) {
+            scrollEvt.location = quartzPt
+            scrollEvt.post(tap: .cghidEventTap)
+        }
+    }
+
+    private func updateControlUI() {
+        guard let img = stitchedImage else { return }
+        panelState.isAdjusting = isAdjusting
+        panelState.isAutoScrolling = isAutoScrolling
+        panelState.frameCount = frameCount
+        panelState.pixelSizeText = "\(img.width) × \(img.height) px"
+        panelState.previewImage = NSImage(cgImage: img, size: NSSize(width: 226, height: 130))
+    }
+
+    private func toggleAutoScroll() {
+        if isAdjusting {
+            if !AXIsProcessTrusted() {
+                promptAccessibilityForAutoScroll()
+                return
+            }
+            lockRegionAndStartCapture(autoScroll: true)
+            return
+        }
+
+        if !isAutoScrolling && !AXIsProcessTrusted() {
+            promptAccessibilityForAutoScroll()
+            return
+        }
+        if isAutoScrolling {
+            isAutoScrolling = false
+            updateControlUI()
+        } else {
+            startAutoScrollInternal()
+            updateControlUI()
+        }
+    }
+
+    private func startAutoScrollInternal() {
+        isAutoScrolling = true
+        idleTickCount = 0
+        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreenFrame.height
+        let centerLocal = CGPoint(x: targetLocalRect.midX, y: targetLocalRect.midY)
+        let quartzPt = CoordinateConverter.viewLocalToQuartz(
+            localPoint: centerLocal,
+            screenAppKitFrame: targetScreenFrame,
+            primaryScreenHeight: primaryH
+        )
+        CGWarpMouseCursorPosition(quartzPt)
+    }
+
+    private func promptAccessibilityForAutoScroll() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "「自动向下滚动」需要辅助功能权限"
+        alert.informativeText = "发送自动滚轮事件需要系统「辅助功能」权限；你现在也可以直接点「手动滚动」用鼠标/触控板手动向下滚动（无需权限）。"
+        alert.addButton(withTitle: "去开启辅助功能")
+        alert.addButton(withTitle: "改为手动滚动")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            PermissionService.shared.requestAccessibilityPermission()
+            PermissionService.shared.openAccessibilitySettings()
+        } else if isAdjusting {
+            lockRegionAndStartCapture(autoScroll: false)
+        }
+    }
+
+    private func finishCopy() {
+        guard let img = stitchedImage else { stopAndCleanup(); return }
+        stopAndCleanup()
+        CaptureCoordinator.copyImageToPasteboard(img)
+        let recorded = HistoryManager.shared.record(cgImage: img, source: .screenshot)
+        SoundFeedback.play(.copy)
+        if AppSettings.shared.showQuickAccessOverlay {
+            let fileURL = recorded.map { HistoryManager.shared.imageURL(for: $0) }
+            QuickAccessOverlayController.shared.present(cgImage: img, existingFileURL: fileURL)
+        } else {
+            ToastHUD.shared.show("长截图已复制（\(img.width) × \(img.height)）")
+        }
+    }
+
+    private func finishPin() {
+        guard let img = stitchedImage else { stopAndCleanup(); return }
+        stopAndCleanup()
+        HistoryManager.shared.record(cgImage: img, source: .pin)
+        PinManager.shared.pin(cgImage: img)
+        SoundFeedback.play(.pin)
+    }
+
+    private func finishBeautify() {
+        guard let img = stitchedImage else { stopAndCleanup(); return }
+        stopAndCleanup()
+        HistoryManager.shared.record(cgImage: img, source: .screenshot)
+        BeautifyWindowController.shared.present(cgImage: img)
+    }
+
+    private func finishSave() {
+        guard let img = stitchedImage else { stopAndCleanup(); return }
+        stopAndCleanup()
+        HistoryManager.shared.record(cgImage: img, source: .screenshot)
+        CaptureCoordinator.presentSavePanel(for: img)
+    }
+
+    private func cancelSession() {
+        stopAndCleanup()
+    }
+
+    private func stopAndCleanup() {
+        stitchTimer?.invalidate()
+        stitchTimer = nil
+        let activeStream = stream
+        stream = nil
+        streamOutput = nil
+        if let activeStream {
+            Task { try? await activeStream.stopCapture() }
+        }
+        isAdjusting = true
+        isAutoScrolling = false
+        isStitching = false
+        initialCapture = nil
+        latestFrameBox.clear()
+        overlayWindow?.orderOut(nil)
+        overlayWindow?.close()
+        overlayWindow = nil
+        overlayView = nil
+        controlWindow?.orderOut(nil)
+        controlWindow?.close()
+        controlWindow = nil
+        stitchedImage = nil
+    }
+}
+
+@MainActor
+private final class ScrollControlPanelState: ObservableObject {
+    @Published var isAdjusting: Bool = true
+    @Published var isAutoScrolling: Bool = false
+    @Published var frameCount: Int = 1
+    @Published var pixelSizeText: String = ""
+    @Published var previewImage: NSImage?
+}
+
+/// 精致高对比度深色毛玻璃滚动长截图控制面板（永远置顶于暗色遮罩之上，按钮层次清晰）
+private struct ScrollControlHUDView: View {
+    @ObservedObject var state: ScrollControlPanelState
+    let onManualScroll: () -> Void
+    let onToggleAutoScroll: () -> Void
+    let onCopy: () -> Void
+    let onPin: () -> Void
+    let onBeautify: () -> Void
+    let onSave: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            // 顶部标题条
+            HStack(spacing: 6) {
+                Image(systemName: "scroll.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(SnapPinTheme.hudCyan)
+                Text("滚动长截图")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text(state.isAdjusting ? "调整范围" : "已拼 \(state.frameCount) 帧")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(
+                        (state.isAdjusting ? SnapPinTheme.hudCyan : SnapPinTheme.success).opacity(0.22),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(state.isAdjusting ? SnapPinTheme.hudCyan : SnapPinTheme.success)
+
+                Button(action: onCancel) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .frame(width: 20, height: 20)
+                        .background(Color.white.opacity(0.1), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("取消 (Esc)")
+            }
+
+            // 实时长图预览区
+            ZStack(alignment: .bottomTrailing) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.black.opacity(0.45))
+                if let img = state.previewImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(4)
+                }
+                Text(state.pixelSizeText)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.black.opacity(0.68), in: Capsule())
+                    .padding(5)
+            }
+            .frame(height: 132)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+
+            // 精简一步提示
+            Text(state.isAdjusting
+                 ? "拖拽亮区边框可微调；直接滚轮或点下方开始"
+                 : (state.isAutoScrolling ? "自动滚动中 · 鼠标移入本面板自动暂停" : "在亮区内向下滚动即可持续拼接"))
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.74))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // 主操作区（清晰主次按钮）
+            HStack(spacing: 6) {
+                if state.isAdjusting {
+                    Button(action: onManualScroll) {
+                        Label("手动滚动", systemImage: "hand.draw")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                }
+
+                Button(action: onToggleAutoScroll) {
+                    Label(
+                        state.isAutoScrolling ? "暂停滚动" : "自动向下滚动",
+                        systemImage: state.isAutoScrolling ? "pause.fill" : "arrow.down.circle.fill"
+                    )
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(state.isAutoScrolling ? .orange : SnapPinTheme.accent)
+                .controlSize(.regular)
+            }
+
+            Divider().overlay(Color.white.opacity(0.12))
+
+            // 底部交付栏
+            HStack(spacing: 6) {
+                Button(action: onCopy) {
+                    Label("复制", systemImage: "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SnapPinTheme.success)
+                .controlSize(.small)
+
+                Button(action: onPin) {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("贴图置顶")
+
+                Button(action: onBeautify) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("美化套壳")
+
+                Button(action: onSave) {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("保存到文件")
+            }
+        }
+        .padding(12)
+        .frame(width: 258, height: 342)
+        .background(
+            ScrollHUDVisualEffect()
+                .overlay(SnapPinTheme.hudBackdropOverlay)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(SnapPinTheme.hudBorder, lineWidth: 1))
+        .preferredColorScheme(.dark)
+    }
+}
+
+private struct ScrollHUDVisualEffect: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+private final class ScrollOverlayWindow: NSPanel {
+    var onEscape: (() -> Void)?
+    var onEnter: (() -> Void)?
+
+    override var canBecomeKey: Bool { !ignoresMouseEvents }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onEscape?()
+        } else if event.keyCode == 36 || event.keyCode == 76 {
+            onEnter?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
+/// 全屏暗色遮罩 + 亮色镂空 + 可拖拽缩放选区视图（flipped 坐标系，与 CaptureCanvasView 完全一致）
+private final class ScrollDimMaskView: NSView {
+    override var isFlipped: Bool { true }
+
+    var isAdjusting: Bool = true
+    private var selectionRect: CGRect
+    private let onRectChanged: (CGRect) -> Void
+    private let onScrollWheelStart: () -> Void
+
+    private enum DragMode {
+        case none
+        case moving(lastPoint: CGPoint)
+        case resizing(handle: ResizeHandle)
+    }
+    private var dragMode: DragMode = .none
+
+    init(
+        frame: NSRect,
+        selectionRect: CGRect,
+        onRectChanged: @escaping (CGRect) -> Void,
+        onScrollWheelStart: @escaping () -> Void
+    ) {
+        self.selectionRect = selectionRect
+        self.onRectChanged = onRectChanged
+        self.onScrollWheelStart = onScrollWheelStart
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+
+        ctx.saveGState()
+        let dimPath = CGMutablePath()
+        dimPath.addRect(bounds)
+        dimPath.addRect(selectionRect)
+        ctx.addPath(dimPath)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.50).cgColor)
+        ctx.fillPath(using: .evenOdd)
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor.systemCyan.cgColor)
+        ctx.setLineWidth(isAdjusting ? 2.0 : 2.5)
+        if !isAdjusting {
+            ctx.setLineDash(phase: 0, lengths: [8, 5])
+        }
+        ctx.stroke(selectionRect)
+        ctx.restoreGState()
+
+        if isAdjusting {
+            let handleSize: CGFloat = 8
+            for handle in ResizeHandle.allCases {
+                let pt = handle.center(in: selectionRect)
+                let hr = CGRect(x: pt.x - handleSize / 2, y: pt.y - handleSize / 2, width: handleSize, height: handleSize)
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.fillEllipse(in: hr)
+                ctx.setStrokeColor(NSColor.systemCyan.cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.strokeEllipse(in: hr)
+            }
+
+            let tip = "拖拽边框微调滚动区域 · 滚轮或点右侧按钮即可开始"
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                .foregroundColor: NSColor.white
+            ]
+            let ts = (tip as NSString).size(withAttributes: attrs)
+            let pillW = ts.width + 20
+            let pillH: CGFloat = 24
+            let pillX = min(max(selectionRect.midX - pillW / 2, 12), bounds.width - pillW - 12)
+            let pillY = selectionRect.minY >= pillH + 12 ? (selectionRect.minY - pillH - 8) : (selectionRect.minY + 10)
+            let pillRect = CGRect(x: pillX, y: pillY, width: pillW, height: pillH)
+
+            ctx.saveGState()
+            let path = CGPath(roundedRect: pillRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
+            ctx.addPath(path)
+            ctx.setFillColor(NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.16, alpha: 0.88).cgColor)
+            ctx.fillPath()
+            ctx.addPath(path)
+            ctx.setStrokeColor(NSColor.systemCyan.withAlphaComponent(0.7).cgColor)
+            ctx.setLineWidth(1)
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            (tip as NSString).draw(at: CGPoint(x: pillRect.minX + 10, y: pillRect.minY + 4.5), withAttributes: attrs)
+        }
+    }
+
+    private func hitTestHandle(at pt: CGPoint, tolerance: CGFloat = 11) -> ResizeHandle? {
+        for handle in ResizeHandle.allCases {
+            let c = handle.center(in: selectionRect)
+            if hypot(pt.x - c.x, pt.y - c.y) <= tolerance {
+                return handle
+            }
+        }
+        return nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isAdjusting else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        if let handle = hitTestHandle(at: pt) {
+            dragMode = .resizing(handle: handle)
+        } else if selectionRect.contains(pt) {
+            dragMode = .moving(lastPoint: pt)
+        } else {
+            dragMode = .none
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isAdjusting else { return }
+        let rawPt = convert(event.locationInWindow, from: nil)
+        let pt = CGPoint(
+            x: min(max(rawPt.x, bounds.minX), bounds.maxX),
+            y: min(max(rawPt.y, bounds.minY), bounds.maxY)
+        )
+        switch dragMode {
+        case .moving(let last):
+            let dx = pt.x - last.x
+            let dy = pt.y - last.y
+            let moved = selectionRect.offsetBy(dx: dx, dy: dy)
+            selectionRect = CoordinateConverter.clampRect(moved, inside: bounds)
+            dragMode = .moving(lastPoint: pt)
+            needsDisplay = true
+            onRectChanged(selectionRect)
+
+        case .resizing(let handle):
+            var next = handle.resizedRect(from: selectionRect, to: pt, bounds: bounds)
+            if next.width < 40 { next.size.width = 40 }
+            if next.height < 40 { next.size.height = 40 }
+            next = CoordinateConverter.clampRect(next, inside: bounds)
+            selectionRect = next
+            needsDisplay = true
+            onRectChanged(selectionRect)
+
+        case .none:
+            break
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragMode = .none
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard isAdjusting else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        if selectionRect.contains(pt) {
+            onScrollWheelStart()
+        }
+    }
+}
+
+private final class LatestFrameBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frame: CGImage?
+
+    func set(_ img: CGImage) {
+        lock.lock()
+        frame = img
+        lock.unlock()
+    }
+
+    func takeLatest() -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        let f = frame
+        frame = nil
+        return f
+    }
+
+    func clear() {
+        lock.lock()
+        frame = nil
+        lock.unlock()
+    }
+}
+
+private final class ScrollStreamOutput: NSObject, SCStreamOutput, @unchecked Sendable {
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private let onFrame: @Sendable (CGImage) -> Void
+
+    init(onFrame: @escaping @Sendable (CGImage) -> Void) {
+        self.onFrame = onFrame
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen,
+              CMSampleBufferIsValid(sampleBuffer),
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else { return }
+        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+        guard let cg = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
+        onFrame(cg)
+    }
+}
