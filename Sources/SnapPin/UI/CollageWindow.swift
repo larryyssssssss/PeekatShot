@@ -20,7 +20,7 @@ final class CollageController: NSObject, ObservableObject, NSWindowDelegate {
 
     func show(items: [HistoryItem] = []) {
         if window == nil {
-            let win = NSWindow(contentViewController: NSHostingController(rootView: CollageView()))
+            let win = EscapeWindow(contentViewController: NSHostingController(rootView: CollageView()))
             win.title = L10n.t("PeekatShot · Collage", zh: "PeekatShot · 多图拼接")
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.setContentSize(NSSize(width: 820, height: 540))

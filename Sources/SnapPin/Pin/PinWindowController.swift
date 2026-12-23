@@ -50,6 +50,7 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
         let content = PinContentView(frame: NSRect(origin: .zero, size: initialFrame.size), cgImage: cgImage)
         content.controller = self
         panel.contentView = content
+        panel.onEscape = { [weak self] in self?.handleEscape() }
         self.pinView = content
         panel.delegate = self
         panel.setFrame(initialFrame, display: true)
@@ -57,6 +58,11 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func handleEscape() {
+        if isTextSelectionMode { setTextSelectionMode(false) }
+        else { closePin() }
+    }
 
     func closePin() {
         hideActions()
@@ -550,7 +556,7 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-private final class PinPanel: NSPanel {
+private final class PinPanel: EscapePanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
@@ -1000,14 +1006,6 @@ private final class PinContentView: NSView {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = (event.charactersIgnoringModifiers ?? "").lowercased()
 
-        if event.keyCode == 53 { // Esc
-            if textSelectActive {
-                controller?.setTextSelectionMode(false)
-            } else {
-                controller?.closePin()
-            }
-            return
-        }
         if textSelectActive && (event.keyCode == 36 || event.keyCode == 76) {
             _ = copySelectedOCRTextIfAny()
             return

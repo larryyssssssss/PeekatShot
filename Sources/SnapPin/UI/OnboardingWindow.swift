@@ -42,7 +42,7 @@ final class OnboardingWindowController {
         ).tint(SnapPinTheme.accent))
         hosting.sizingOptions = []
 
-        let win = NSWindow(contentViewController: hosting)
+        let win = EscapeWindow(contentViewController: hosting)
         win.title = L10n.t("Welcome to PeekatShot", zh: "欢迎使用 PeekatShot")
         win.styleMask = [.titled, .closable]
         win.setContentSize(NSSize(width: 660, height: 500))

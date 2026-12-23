@@ -142,7 +142,7 @@ final class TranslateResultWindowController {
     }
 }
 
-private final class TranslateOverlayPanel: NSPanel {
+private final class TranslateOverlayPanel: EscapePanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 

@@ -104,11 +104,11 @@ final class UpdateCheckerService {
         alert.alertStyle = .informational
         if downloadURL != nil {
             alert.addButton(withTitle: L10n.t("Download Update", zh: "下载更新"))
-            alert.addButton(withTitle: L10n.t("Later", zh: "稍后"))
+            alert.addButton(withTitle: L10n.t("Later", zh: "稍后")).keyEquivalent = "\u{1b}"
         } else {
             alert.addButton(withTitle: L10n.t("OK", zh: "好"))
         }
-        let response = alert.runModal()
+        let response = alert.runModalWithEscape()
         if response == .alertFirstButtonReturn, let url = downloadURL {
             NSWorkspace.shared.open(url)
         }

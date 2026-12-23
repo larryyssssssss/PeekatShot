@@ -3,7 +3,7 @@ import AppKit
 
 /// 单块显示器的全屏无边框冻结截屏窗口
 @MainActor
-final class CaptureOverlayWindow: NSPanel {
+final class CaptureOverlayWindow: EscapePanel {
     let canvasView: CaptureCanvasView
 
     init(
@@ -56,10 +56,6 @@ final class CaptureOverlayWindow: NSPanel {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
-            canvasView.handleEscapeKey()
-            return
-        }
         canvasView.keyDown(with: event)
     }
 }

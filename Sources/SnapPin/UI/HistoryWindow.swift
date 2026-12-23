@@ -22,7 +22,7 @@ final class HistoryWindowController {
         }
 
         let hosting = NSHostingController(rootView: HistoryExplorerView().tint(SnapPinTheme.accent))
-        let win = NSWindow(contentViewController: hosting)
+        let win = EscapeWindow(contentViewController: hosting)
         win.title = L10n.t("PeekatShot · Capture History", zh: "PeekatShot · 截图历史回溯")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 820, height: 540))

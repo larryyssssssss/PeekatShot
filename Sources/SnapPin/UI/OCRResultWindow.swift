@@ -26,7 +26,7 @@ final class OCRResultWindowController {
         }
 
         let hosting = NSHostingController(rootView: OCRResultStudioView(viewModel: viewModel).tint(SnapPinTheme.accent))
-        let win = NSWindow(contentViewController: hosting)
+        let win = EscapeWindow(contentViewController: hosting)
         win.title = L10n.t("PeekatShot · Offline OCR", zh: "SnapPin · 离线 OCR 识字")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 800, height: 500))

@@ -147,7 +147,7 @@ final class QRResultWindowController {
     }
 }
 
-private final class QRResultPanel: NSPanel {
+private final class QRResultPanel: EscapePanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) {

@@ -26,7 +26,7 @@ final class SettingsWindowController {
         }
 
         let hosting = NSHostingController(rootView: SettingsRootView(initialTab: initialTab).tint(SnapPinTheme.accent))
-        let win = NSWindow(contentViewController: hosting)
+        let win = EscapeWindow(contentViewController: hosting)
         win.title = L10n.t("PeekatShot Settings", zh: "PeekatShot 偏好设置")
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.setContentSize(NSSize(width: 780, height: 560))

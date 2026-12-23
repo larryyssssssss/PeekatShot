@@ -723,7 +723,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         let chars = (event.charactersIgnoringModifiers ?? "").lowercased()
 
         // Esc
-        if keyCode == 53 {
+        if event.isPlainEscape {
             handleEscapeKey()
             return
         }
@@ -961,15 +961,20 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         }
     }
 
-    func handleEscapeKey() {
-        if sizeEditor != nil { finishExactSizeEditing(apply: false); return }
-        if preview != nil { endPreview(); return }
-        scanID = nil
+    func cancelTransientInteraction() -> Bool {
+        if toolbarView.dismissMosaicPicker() { return true }
+        if sizeEditor != nil { finishExactSizeEditing(apply: false); return true }
+        if preview != nil { endPreview(); return true }
         if inlineTextView != nil {
             endTextEditing(commit: false)
-            return
+            return true
         }
-        // Esc 一律直接退出当前截屏操作
+        return false
+    }
+
+    func handleEscapeKey() {
+        if cancelTransientInteraction() { return }
+        scanID = nil
         onComplete?(.cancel)
     }
 
@@ -1939,7 +1944,7 @@ final class InlineAnnotationTextView: NSTextView {
     var onCancel: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // Esc
+        if event.isPlainEscape, !hasMarkedText() {
             onCancel?()
             return
         }

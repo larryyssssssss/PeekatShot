@@ -39,7 +39,7 @@ final class PrivacyRedactionConfigWindowController {
             }
         ))
 
-        let p = NSPanel(
+        let p = EscapePanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -53,6 +53,7 @@ final class PrivacyRedactionConfigWindowController {
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentViewController = hosting
+        p.onEscape = { [weak self] in self?.dismiss() }
         p.setFrame(frame, display: true)
         panel = p
 

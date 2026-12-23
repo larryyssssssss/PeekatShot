@@ -59,7 +59,7 @@ final class QuickAccessOverlayController {
         let slideOffset: CGFloat = corner.isLeft ? -28 : 28
         let startFrame = NSRect(x: firstTarget.minX + slideOffset, y: firstTarget.minY, width: cardW, height: cardH)
 
-        let p = NSPanel(
+        let p = EscapePanel(
             contentRect: startFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -73,6 +73,7 @@ final class QuickAccessOverlayController {
 
         let entry = CardEntry(panel: p, screenVisibleFrame: sf)
         let id = entry.id
+        p.onEscape = { [weak self] in self?.dismiss(id: id) }
 
         let cardView = QuickAccessCardView(
             frame: NSRect(origin: .zero, size: firstTarget.size),

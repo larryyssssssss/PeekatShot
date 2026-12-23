@@ -90,13 +90,14 @@ struct ShortcutRecorderView: View {
         // 录制期间暂时反注册全局热键，防止按到已占用热键直接触发功能
         HotKeyManager.shared.unregisterAll()
 
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window = NSApp.keyWindow] event in
+            guard let window, event.window === window else { return event }
             let keyCode = UInt32(event.keyCode)
             let mods = HotKeyManager.carbonModifiers(from: event.modifierFlags)
 
             // Esc 退出录制
-            if keyCode == 53 && mods == 0 {
-                stopRecording()
+            if event.isPlainEscape {
+                if !event.isARepeat { stopRecording() }
                 return nil
             }
 

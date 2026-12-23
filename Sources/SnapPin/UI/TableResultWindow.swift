@@ -27,7 +27,7 @@ final class TableResultWindowController {
         }
 
         let hosting = NSHostingController(rootView: TableResultView(viewModel: viewModel).tint(SnapPinTheme.accent))
-        let win = NSWindow(contentViewController: hosting)
+        let win = EscapeWindow(contentViewController: hosting)
         win.title = L10n.t("PeekatShot · Table Recognition", zh: "SnapPin · 表格智能识别（Excel / Markdown）")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 740, height: 480))

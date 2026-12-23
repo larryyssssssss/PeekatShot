@@ -140,7 +140,7 @@ final class AIChatWindowController {
     }
 }
 
-private final class AIChatOverlayPanel: NSPanel {
+private final class AIChatOverlayPanel: EscapePanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 

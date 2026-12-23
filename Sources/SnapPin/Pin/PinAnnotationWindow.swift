@@ -27,7 +27,7 @@ final class PinAnnotationWindowController: NSWindowController, NSWindowDelegate 
         let originY = min(max(anchorFrame.midY - contentH / 2, visible.minY + 12), visible.maxY - contentH - 12)
         let winFrame = NSRect(x: originX, y: originY, width: contentW, height: contentH)
 
-        let panel = NSPanel(
+        let panel = EscapePanel(
             contentRect: winFrame,
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
@@ -62,6 +62,7 @@ final class PinAnnotationWindowController: NSWindowController, NSWindowDelegate 
         Self.active[ObjectIdentifier(self)] = self
         panel.contentView = editor
         panel.initialFirstResponder = editor
+        panel.onEscape = { [weak editor] in editor?.handleEscape() }
     }
 
     @available(*, unavailable)
@@ -568,6 +569,17 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
 
+    func cancelTransientInteraction() -> Bool {
+        if toolbarView.dismissMosaicPicker() { return true }
+        guard inlineTextView != nil else { return false }
+        endTextEditing(commit: false)
+        return true
+    }
+
+    func handleEscape() {
+        if !cancelTransientInteraction() { onCancel() }
+    }
+
     override func keyDown(with event: NSEvent) {
         if inlineTextView != nil {
             super.keyDown(with: event)
@@ -585,7 +597,6 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             return
         }
         if mods.isEmpty && chars == "e" { selectTool(activeTool == .eraser ? .select : .eraser); return }
-        if event.keyCode == 53 { onCancel(); return }
         if event.keyCode == 36 || event.keyCode == 76 { commitAndClose(); return }
         if mods.contains(.command) && chars == "z" {
             if mods.contains(.shift) { performRedo() } else { performUndo() }

@@ -43,6 +43,7 @@ final class RegionRecorderController {
         )
         showDimOverlayWindow(screenFrame: displayCapture.screenFrame, localRect: localRect)
         showControlBar(beside: globalFrame, screenFrame: displayCapture.screenFrame)
+        guard let recordingControls = controlWindow else { return }
 
         isPaused = false
         isExporting = false
@@ -56,6 +57,7 @@ final class RegionRecorderController {
             guard let self else { return }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard self.controlWindow === recordingControls else { return }
                 guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else {
                     self.cleanup(removeTempFile: true)
                     ToastHUD.shared.show(L10n.t("Could not find the display to record", zh: "未找到对应显示器，无法录屏"), symbol: "exclamationmark.triangle.fill", accent: .systemOrange)
@@ -89,12 +91,19 @@ final class RegionRecorderController {
                 try scStream.addStreamOutput(writer, type: .screen, sampleHandlerQueue: queue)
                 try await scStream.startCapture()
 
+                guard self.controlWindow === recordingControls else {
+                    try? await scStream.stopCapture()
+                    await writer.cancel()
+                    try? FileManager.default.removeItem(at: tmpURL)
+                    return
+                }
                 self.tempMP4URL = tmpURL
                 self.streamWriter = writer
                 self.stream = scStream
                 self.startTimer()
                 SoundFeedback.play(.pin)
             } catch {
+                guard self.controlWindow === recordingControls else { return }
                 self.cleanup(removeTempFile: true)
                 SoundFeedback.play(.error)
                 ToastHUD.shared.show(L10n.t("Could not start recording. \(error.localizedDescription)", zh: "启动录屏失败：\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 2.5)
@@ -153,7 +162,7 @@ final class RegionRecorderController {
         }
         y = min(max(y, screenFrame.minY + 12), screenFrame.maxY - barH - 12)
 
-        let panel = NSPanel(
+        let panel = EscapePanel(
             contentRect: NSRect(x: x, y: y, width: barW, height: barH),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -211,7 +220,8 @@ final class RegionRecorderController {
         ])
 
         panel.contentView = root
-        panel.orderFrontRegardless()
+        panel.onEscape = { [weak self] in self?.cancelRecording() }
+        panel.makeKeyAndOrderFront(nil)
         controlWindow = panel
     }
 

@@ -726,12 +726,17 @@ final class CaptureToolbarView: NSView {
         callbacks.onMosaicStyleChanged(style)
     }
 
+    @discardableResult
+    func dismissMosaicPicker() -> Bool {
+        guard let mosaicPopover, mosaicPopover.isShown else { return false }
+        mosaicPopover.close()
+        self.mosaicPopover = nil
+        return true
+    }
+
     private func showMosaicPicker() {
         guard let anchor = moreMosaicButton, anchor.window != nil else { return }
-        if mosaicPopover?.isShown == true {
-            mosaicPopover?.close()
-            return
-        }
+        if dismissMosaicPicker() { return }
         hideHoverTip()
         let styles = MosaicSticker.styles.filter { !quickMosaicStyles.contains($0) }
         let columnCount = 5

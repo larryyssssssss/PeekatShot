@@ -101,11 +101,17 @@ final class RecentHistoryController: ObservableObject {
         }
     }
 
+    func collapsePreview() -> Bool {
+        guard isExpanded else { return false }
+        isExpanded = false
+        zoom = 1
+        return true
+    }
+
     private func handle(_ event: NSEvent, editingField: Bool) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if event.keyCode == 53 {
-            if isExpanded { isExpanded = false; zoom = 1 }
-            else { panel?.orderOut(nil) }
+        if event.isPlainEscape {
+            if !event.isARepeat && !collapsePreview() { panel?.orderOut(nil) }
             return true
         }
         if !editingField && flags == .command && event.keyCode == 8 {

@@ -11,6 +11,7 @@ final class DelayedCaptureHUD {
     private var panel: NSPanel?
     private var timer: Timer?
     private var keyMonitor: Any?
+    private var localKeyMonitor: Any?
     private var remainingSeconds: Int = 0
     private var countLabel: NSTextField?
 
@@ -28,14 +29,20 @@ final class DelayedCaptureHUD {
         remainingSeconds = seconds
         showPanel(initialSeconds: seconds)
 
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.isPlainEscape, let self, self.isCountingDown else { return event }
+            if !event.isARepeat { self.cancelFromKeyboard() }
+            return nil
+        }
+        #if !NATIVE_GUIDE
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { // Esc
+            if event.isPlainEscape && !event.isARepeat {
                 Task { @MainActor in
-                    self?.cancel()
-                    ToastHUD.shared.show(L10n.t("Delayed capture canceled", zh: "已取消延时截屏"), symbol: "xmark.circle", accent: .secondaryLabelColor)
+                    self?.cancelFromKeyboard()
                 }
             }
         }
+        #endif
 
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -55,12 +62,22 @@ final class DelayedCaptureHUD {
         }
     }
 
+    private func cancelFromKeyboard() {
+        guard isCountingDown else { return }
+        cancel()
+        ToastHUD.shared.show(L10n.t("Delayed capture canceled", zh: "已取消延时截屏"), symbol: "xmark.circle", accent: .secondaryLabelColor)
+    }
+
     func cancel() {
         timer?.invalidate()
         timer = nil
         if let m = keyMonitor {
             NSEvent.removeMonitor(m)
             keyMonitor = nil
+        }
+        if let m = localKeyMonitor {
+            NSEvent.removeMonitor(m)
+            localKeyMonitor = nil
         }
         panel?.orderOut(nil)
         panel = nil

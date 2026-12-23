@@ -213,7 +213,7 @@ final class ScrollingCaptureController {
             }
         )
         panel.contentView = view
-        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
         overlayView = view
         overlayWindow = panel
     }
@@ -247,7 +247,7 @@ final class ScrollingCaptureController {
             onCancel: { [weak self] in self?.cancelSession() }
         ))
 
-        let panel = NSPanel(
+        let panel = EscapePanel(
             contentRect: NSRect(x: x, y: y, width: panelW, height: panelH),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -264,6 +264,7 @@ final class ScrollingCaptureController {
         panel.maxSize = NSSize(width: panelW, height: panelH)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentViewController = hosting
+        panel.onEscape = { [weak self] in self?.cancelSession() }
         panel.orderFrontRegardless()
         controlWindow = panel
     }
@@ -404,11 +405,13 @@ final class ScrollingCaptureController {
         alert.informativeText = L10n.t("Grant Accessibility access for automatic scrolling, or use your mouse or trackpad to scroll manually.", zh: "发送自动滚轮事件需要系统「辅助功能」权限；你现在也可以直接点「手动滚动」用鼠标/触控板手动滚动（无需权限）。")
         alert.addButton(withTitle: L10n.t("Open Accessibility Settings", zh: "去开启辅助功能"))
         alert.addButton(withTitle: L10n.t("Scroll Manually", zh: "改为手动滚动"))
+        alert.addButton(withTitle: L10n.t("Cancel", zh: "取消")).keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
             PermissionService.shared.requestAccessibilityPermission()
             PermissionService.shared.openAccessibilitySettings()
-        } else if isAdjusting {
+        } else if response == .alertSecondButtonReturn && isAdjusting {
             lockRegionAndStartCapture(autoScroll: false)
         }
     }
@@ -673,21 +676,14 @@ private struct ScrollHUDVisualEffect: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-private final class ScrollOverlayWindow: NSPanel {
-    var onEscape: (() -> Void)?
+private final class ScrollOverlayWindow: EscapePanel {
     var onEnter: (() -> Void)?
 
     override var canBecomeKey: Bool { !ignoresMouseEvents }
     override var canBecomeMain: Bool { false }
 
-    override func cancelOperation(_ sender: Any?) {
-        onEscape?()
-    }
-
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
-            onEscape?()
-        } else if event.keyCode == 36 || event.keyCode == 76 {
+        if event.keyCode == 36 || event.keyCode == 76 {
             onEnter?()
         } else {
             super.keyDown(with: event)
