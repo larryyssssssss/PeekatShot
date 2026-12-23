@@ -4,39 +4,60 @@ import SnapPinCore
 import UniformTypeIdentifiers
 import ImageIO
 
-/// CleanShot X 风格的左下角 5 秒紧凑快捷悬浮卡片（Quick Access Overlay）：
+/// CleanShot X 风格的 5 秒紧凑快捷悬浮卡片（Quick Access Overlay）：
+/// - 默认停靠屏幕左上角，连续多张截图自动依次向下堆叠（可在「偏好设置 → 常规」切换四角位置或关闭）
 /// - 精巧尺寸（236 × 146），深色毛玻璃 + 细高光边框，悬浮 5 秒（鼠标移入暂停，移出渐隐）
 /// - 直接按住缩略图可拖进微信 / 飞书 / 浏览器上传框
-/// - 底部单行精致图标栏（贴图 / 标注 / 翻译 / OCR / 保存），右上角悬浮关闭圆钮，零冗余占位
 @MainActor
 final class QuickAccessOverlayController {
     static let shared = QuickAccessOverlayController()
 
-    private var panel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
-    private var cardID = UUID()
-    private var fadeID: UUID?
+    private final class CardEntry {
+        let id = UUID()
+        let panel: NSPanel
+        let screenVisibleFrame: CGRect
+        var dismissWorkItem: DispatchWorkItem?
+        var fadeID: UUID?
+
+        init(panel: NSPanel, screenVisibleFrame: CGRect) {
+            self.panel = panel
+            self.screenVisibleFrame = screenVisibleFrame
+        }
+    }
+
+    private var entries: [CardEntry] = []
+    private let cardW: CGFloat = 236
+    private let cardH: CGFloat = 146
+    private let margin: CGFloat = 16
+    private let spacing: CGFloat = 10
+    private let maxVisibleCards: Int = 4
+
+    var activeWindowNumbers: [Int] {
+        entries.compactMap { $0.panel.isVisible ? $0.panel.windowNumber : nil }
+    }
+
     var activeWindowNumber: Int? {
-        guard let p = panel, p.isVisible else { return nil }
-        return p.windowNumber
+        activeWindowNumbers.first
     }
 
     private init() {}
 
     func present(cgImage: CGImage, existingFileURL: URL? = nil) {
         guard AppSettings.shared.showQuickAccessOverlay else { return }
-        dismiss(cleanupFile: true)
+
+        // 超过最大堆叠数时，自动淘汰最早的一张（最底部/最远端）
+        while entries.count >= maxVisibleCards, let oldest = entries.last {
+            dismiss(id: oldest.id)
+        }
 
         let targetFileURL = CapturePrivacy.isPrivate(cgImage) ? nil : existingFileURL
-        let id = UUID()
-        cardID = id
-
-        let cardW: CGFloat = 236
-        let cardH: CGFloat = 146
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         let sf = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let targetFrame = NSRect(x: sf.minX + 16, y: sf.minY + 16, width: cardW, height: cardH)
-        let startFrame = NSRect(x: sf.minX - 20, y: sf.minY + 16, width: cardW, height: cardH)
+        let corner = AppSettings.shared.quickAccessCorner
+
+        let firstTarget = frameForIndex(0, in: sf, corner: corner)
+        let slideOffset: CGFloat = corner.isLeft ? -28 : 28
+        let startFrame = NSRect(x: firstTarget.minX + slideOffset, y: firstTarget.minY, width: cardW, height: cardH)
 
         let p = NSPanel(
             contentRect: startFrame,
@@ -50,46 +71,45 @@ final class QuickAccessOverlayController {
         p.hasShadow = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
+        let entry = CardEntry(panel: p, screenVisibleFrame: sf)
+        let id = entry.id
+
         let cardView = QuickAccessCardView(
-            frame: NSRect(origin: .zero, size: targetFrame.size),
+            frame: NSRect(origin: .zero, size: firstTarget.size),
             cgImage: cgImage,
             fileURL: targetFileURL,
             onHoverChanged: { [weak self] hovering in
-                guard self?.cardID == id else { return }
+                guard let self, let current = self.entries.first(where: { $0.id == id }) else { return }
                 if hovering {
-                    self?.dismissWorkItem?.cancel()
-                    if self?.fadeID != nil {
-                        self?.fadeID = nil
-                        self?.panel?.animator().alphaValue = 1
+                    current.dismissWorkItem?.cancel()
+                    if current.fadeID != nil {
+                        current.fadeID = nil
+                        current.panel.animator().alphaValue = 1
                     }
                 } else {
-                    self?.scheduleAutoDismiss(after: 2.2)
+                    self.scheduleAutoDismiss(for: id, after: 2.2)
                 }
             },
             onPin: { [weak self] in
-                guard self?.cardID == id else { return }
                 let img = cgImage
-                self?.dismiss(cleanupFile: false)
+                self?.dismiss(id: id)
                 PinManager.shared.pin(cgImage: img)
                 SoundFeedback.play(.pin)
             },
             onAnnotate: { [weak self] in
-                guard self?.cardID == id else { return }
                 let img = cgImage
-                self?.dismiss(cleanupFile: false)
+                self?.dismiss(id: id)
                 let pin = PinManager.shared.pin(cgImage: img)
                 pin.openAnnotationEditor()
             },
             onTranslate: { [weak self] in
-                guard self?.cardID == id else { return }
                 let img = cgImage
-                self?.dismiss(cleanupFile: false)
+                self?.dismiss(id: id)
                 TranslateResultWindowController.shared.translateImage(img)
             },
             onOCR: { [weak self] in
-                guard self?.cardID == id else { return }
                 let img = cgImage
-                self?.dismiss(cleanupFile: false)
+                self?.dismiss(id: id)
                 Task {
                     if let res = try? await OCRService.recognizeText(in: img, accurate: true) {
                         OCRResultWindowController.shared.present(cgImage: img, result: res, historyItemID: nil)
@@ -97,62 +117,112 @@ final class QuickAccessOverlayController {
                 }
             },
             onSave: { [weak self] in
-                guard self?.cardID == id else { return }
                 let img = cgImage
-                self?.dismiss(cleanupFile: false)
+                self?.dismiss(id: id)
                 CaptureCoordinator.presentSavePanel(for: img)
             },
             onClose: { [weak self] in
-                guard self?.cardID == id else { return }
-                self?.dismiss(cleanupFile: true)
+                self?.dismiss(id: id)
             }
         )
 
         p.contentView = cardView
         p.alphaValue = 0
         p.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.20
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            p.animator().alphaValue = 1
-            p.animator().setFrame(targetFrame, display: true)
-        }
-        panel = p
-        scheduleAutoDismiss(after: 5.0)
+
+        // 新卡片插在堆叠首位（左上/右上角时在最上方，原有卡片顺滑向下让位）
+        entries.insert(entry, at: 0)
+        relayoutEntries(animated: true)
+        scheduleAutoDismiss(for: id, after: 5.0)
     }
 
-    private func scheduleAutoDismiss(after seconds: TimeInterval) {
-        dismissWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.fadeOutAndDismiss()
+    private func frameForIndex(_ index: Int, in sf: CGRect, corner: QuickAccessCorner) -> NSRect {
+        let x: CGFloat = corner.isLeft
+            ? sf.minX + margin
+            : sf.maxX - margin - cardW
+        let step = CGFloat(index) * (cardH + spacing)
+        let rawY: CGFloat = corner.isTop
+            ? (sf.maxY - margin - cardH - step)
+            : (sf.minY + margin + step)
+        let clampedY = max(sf.minY + margin, min(sf.maxY - margin - cardH, rawY))
+        return NSRect(x: x, y: clampedY, width: cardW, height: cardH)
+    }
+
+    private func relayoutEntries(animated: Bool) {
+        let corner = AppSettings.shared.quickAccessCorner
+        let apply = {
+            for (idx, item) in self.entries.enumerated() {
+                let target = self.frameForIndex(idx, in: item.screenVisibleFrame, corner: corner)
+                if animated {
+                    item.panel.animator().alphaValue = 1
+                    item.panel.animator().setFrame(target, display: true)
+                } else {
+                    item.panel.alphaValue = 1
+                    item.panel.setFrame(target, display: true)
+                }
+            }
         }
-        dismissWorkItem = work
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.20
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                apply()
+            }
+        } else {
+            apply()
+        }
+    }
+
+    private func scheduleAutoDismiss(for id: UUID, after seconds: TimeInterval) {
+        guard let entry = entries.first(where: { $0.id == id }) else { return }
+        entry.dismissWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.fadeOutAndDismiss(id: id)
+        }
+        entry.dismissWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    private func fadeOutAndDismiss() {
-        guard let p = panel else { return }
-        let id = cardID, transition = UUID()
-        fadeID = transition
+    private func fadeOutAndDismiss(id: UUID) {
+        guard let entry = entries.first(where: { $0.id == id }) else { return }
+        let transition = UUID()
+        entry.fadeID = transition
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.22
-            p.animator().alphaValue = 0
+            entry.panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             Task { @MainActor in
-                guard self?.cardID == id, self?.fadeID == transition else { return }
-                self?.dismiss(cleanupFile: false)
+                guard let self,
+                      let current = self.entries.first(where: { $0.id == id }),
+                      current.fadeID == transition else { return }
+                self.dismiss(id: id)
             }
         })
     }
 
+    private func dismiss(id: UUID) {
+        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
+        let entry = entries.remove(at: idx)
+        entry.dismissWorkItem?.cancel()
+        entry.dismissWorkItem = nil
+        entry.fadeID = nil
+        entry.panel.orderOut(nil)
+        entry.panel.close()
+        if !entries.isEmpty {
+            relayoutEntries(animated: true)
+        }
+    }
+
     func dismiss(cleanupFile: Bool) {
-        dismissWorkItem?.cancel()
-        dismissWorkItem = nil
-        cardID = UUID()
-        fadeID = nil
-        panel?.orderOut(nil)
-        panel?.close()
-        panel = nil
+        let all = entries
+        entries.removeAll()
+        for entry in all {
+            entry.dismissWorkItem?.cancel()
+            entry.dismissWorkItem = nil
+            entry.fadeID = nil
+            entry.panel.orderOut(nil)
+            entry.panel.close()
+        }
     }
 }
 

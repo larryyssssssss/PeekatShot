@@ -49,11 +49,11 @@ final class CaptureCoordinator {
             regionPickerCallback = nil
         }
 
-        // 仅排除左下角 5 秒临时悬浮卡片和 Toast 气泡；保留 SnapPin 的翻译/贴图/设置/OCR/历史等所有主体窗口供正常截屏与吸附！
-        let excludedTransientWindows = Set([
-            QuickAccessOverlayController.shared.activeWindowNumber,
-            ToastHUD.shared.activeWindowNumber
-        ].compactMap { $0 })
+        // 仅排除临时快捷悬浮卡片和 Toast 气泡；保留 PeekatShot 的翻译/贴图/设置/OCR/历史等所有主体窗口供正常截屏与吸附！
+        var excludedTransientWindows = Set(QuickAccessOverlayController.shared.activeWindowNumbers)
+        if let toastNum = ToastHUD.shared.activeWindowNumber {
+            excludedTransientWindows.insert(toastNum)
+        }
 
         // 1. 截屏前快照底层窗口层级与 PID（仅排除上述临时浮层，不排除 SnapPin 主体窗口）
         let privateCapture = CapturePrivacy.enabled

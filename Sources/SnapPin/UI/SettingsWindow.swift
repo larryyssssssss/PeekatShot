@@ -143,10 +143,17 @@ private struct GeneralSettingsTab: View {
                 }
                 Toggle(L10n.t("Play subtle sound on copy, pin, or save", zh: "截屏复制、贴图或保存时播放提示音"), isOn: $settings.playFeedbackSound)
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle(L10n.t("Show Quick Access floating preview after capture", zh: "截屏后在左下角显示快捷预览浮窗"), isOn: $settings.showQuickAccessOverlay)
-                    Text(L10n.t("Drag directly into Slack, WeChat, Feishu, or browsers within 5s.", zh: "5 秒内可直接拖进微信、飞书、浏览器或点击置顶。"))
+                    Toggle(L10n.t("Show Quick Access floating preview after capture", zh: "截屏后显示快捷预览悬浮卡片"), isOn: $settings.showQuickAccessOverlay)
+                    Text(L10n.t("Drag directly into Slack, WeChat, Feishu, or browsers within 5s. Multiple captures stack automatically.", zh: "5 秒内可直接拖进微信、飞书、浏览器或点击置顶；连续截图自动依次堆叠。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if settings.showQuickAccessOverlay {
+                    Picker(L10n.t("Floating Preview Position", zh: "悬浮卡片位置"), selection: $settings.quickAccessCorner) {
+                        ForEach(QuickAccessCorner.allCases) { corner in
+                            Text(corner.displayName).tag(corner)
+                        }
+                    }
                 }
             }
 

@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
     }
 
-    /// 绘制 PeekatShot 专属无边框菜单栏单色模板图标（对称直立探头猫鼬剪影 + 贴顶小耳 + 桌面沿平切，填充率 ~30%，与系统图标视觉分量齐平）
+    /// 绘制 PeekatShot 专属极简线稿菜单栏模板图标（纯线条描边，不糊不黑，与系统控制中心 / OpenAI / 小鸟图标同样清爽通透）
     private func makePeekatStatusBarIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { _ in
@@ -88,58 +88,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ctx.setAllowsAntialiasing(true)
             ctx.setShouldAntialias(true)
 
-            ctx.setFillColor(NSColor.black.cgColor)
             ctx.setStrokeColor(NSColor.black.cgColor)
-
-            // 1. 对称「桌面沿」短横线（y = 2.4，留白上下对称）
-            let ledgeY: CGFloat = 2.4
-            ctx.setLineWidth(1.4)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.setLineWidth(1.5)
             ctx.setLineCap(.round)
-            ctx.move(to: CGPoint(x: 1.8, y: ledgeY))
-            ctx.addLine(to: CGPoint(x: 16.2, y: ledgeY))
+            ctx.setLineJoin(.round)
+
+            let ledgeY: CGFloat = 2.6
+
+            // 1. 底部桌面沿轻盈横线
+            ctx.move(to: CGPoint(x: 2.0, y: ledgeY))
+            ctx.addLine(to: CGPoint(x: 16.0, y: ledgeY))
             ctx.strokePath()
 
-            // 2. 在桌面沿之上平切，确保底部绝不戳穿底线且左右完全对称
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: 0, y: ledgeY + 0.35, width: 18, height: 18 - ledgeY))
-
-            // 贴顶两侧小耳（高于眼线，典型猫鼬轮廓而非低垂猴耳）
-            ctx.fillEllipse(in: CGRect(x: 3.3, y: 11.1, width: 2.3, height: 2.6))
-            ctx.fillEllipse(in: CGRect(x: 12.4, y: 11.1, width: 2.3, height: 2.6))
-
-            // 窄颈 + 柔和鹅蛋头剪影（总宽 ~10.6pt，轻盈不发黑）
-            let silhouette = CGMutablePath()
-            silhouette.move(to: CGPoint(x: 5.5, y: ledgeY))
-            silhouette.addCurve(
-                to: CGPoint(x: 4.1, y: 10.6),
-                control1: CGPoint(x: 5.3, y: 5.6),
+            // 2. 纯线稿探头猫鼬轮廓（无实心黑块，通透明快）
+            let outline = CGMutablePath()
+            outline.move(to: CGPoint(x: 4.9, y: ledgeY))
+            outline.addCurve(
+                to: CGPoint(x: 4.1, y: 10.2),
+                control1: CGPoint(x: 4.8, y: 5.5),
                 control2: CGPoint(x: 3.9, y: 8.0)
             )
-            silhouette.addCurve(
-                to: CGPoint(x: 9.0, y: 15.6),
-                control1: CGPoint(x: 4.3, y: 13.7),
-                control2: CGPoint(x: 6.3, y: 15.6)
+            // 左耳外弧（轻巧贴顶，不低垂）
+            outline.addCurve(
+                to: CGPoint(x: 5.5, y: 13.6),
+                control1: CGPoint(x: 2.6, y: 11.4),
+                control2: CGPoint(x: 3.6, y: 13.8)
             )
-            silhouette.addCurve(
-                to: CGPoint(x: 13.9, y: 10.6),
-                control1: CGPoint(x: 11.7, y: 15.6),
-                control2: CGPoint(x: 13.7, y: 13.7)
+            // 圆润头顶
+            outline.addCurve(
+                to: CGPoint(x: 12.5, y: 13.6),
+                control1: CGPoint(x: 7.4, y: 15.2),
+                control2: CGPoint(x: 10.6, y: 15.2)
             )
-            silhouette.addCurve(
-                to: CGPoint(x: 12.5, y: ledgeY),
+            // 右耳外弧
+            outline.addCurve(
+                to: CGPoint(x: 13.9, y: 10.2),
+                control1: CGPoint(x: 14.4, y: 13.8),
+                control2: CGPoint(x: 15.4, y: 11.4)
+            )
+            outline.addCurve(
+                to: CGPoint(x: 13.1, y: ledgeY),
                 control1: CGPoint(x: 14.1, y: 8.0),
-                control2: CGPoint(x: 12.7, y: 5.6)
+                control2: CGPoint(x: 13.2, y: 5.5)
             )
-            silhouette.closeSubpath()
-            ctx.addPath(silhouette)
-            ctx.fillPath()
+            ctx.addPath(outline)
+            ctx.strokePath()
 
-            // 两枚干净克制的纯镂空圆眼（1.9pt，间距自然，去掉易糊嘴洞）
-            ctx.setBlendMode(.clear)
-            ctx.fillEllipse(in: CGRect(x: 6.0, y: 9.7, width: 1.95, height: 2.05))
-            ctx.fillEllipse(in: CGRect(x: 10.05, y: 9.7, width: 1.95, height: 2.05))
+            // 3. 通透脸内的两枚清澈小圆眼（1.9pt）
+            ctx.fillEllipse(in: CGRect(x: 6.0, y: 8.6, width: 1.9, height: 2.0))
+            ctx.fillEllipse(in: CGRect(x: 10.1, y: 8.6, width: 1.9, height: 2.0))
 
-            ctx.restoreGState()
             return true
         }
         img.isTemplate = true

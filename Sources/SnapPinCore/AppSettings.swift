@@ -22,6 +22,28 @@ public enum ImageSaveFormat: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// 截屏快捷悬浮卡片（Quick Access）停靠角落：默认左上角并向下堆叠，避免遮挡左下角常用操作
+public enum QuickAccessCorner: String, CaseIterable, Codable, Identifiable, Sendable {
+    case topLeft
+    case bottomLeft
+    case topRight
+    case bottomRight
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .topLeft:     return L10n.t("Top Left (Default)", zh: "左上角（默认）")
+        case .bottomLeft:  return L10n.t("Bottom Left", zh: "左下角")
+        case .topRight:    return L10n.t("Top Right", zh: "右上角")
+        case .bottomRight: return L10n.t("Bottom Right", zh: "右下角")
+        }
+    }
+
+    public var isTop: Bool { self == .topLeft || self == .topRight }
+    public var isLeft: Bool { self == .topLeft || self == .bottomLeft }
+}
+
 public enum PinDoubleClickAction: String, CaseIterable, Codable, Sendable {
     case close
     case toggleThumbnail
@@ -164,6 +186,9 @@ public final class AppSettings: ObservableObject {
     }
     @Published public var showQuickAccessOverlay: Bool {
         didSet { defaults.set(showQuickAccessOverlay, forKey: keyPrefix + "showQuickAccessOverlay") }
+    }
+    @Published public var quickAccessCorner: QuickAccessCorner {
+        didSet { defaults.set(quickAccessCorner.rawValue, forKey: keyPrefix + "quickAccessCorner") }
     }
     /// 是否已完成首次「隐私自动打码」规则配置（首次点击时引导配置，配置好后后续直接使用）
     @Published public var hasConfiguredPrivacyRedaction: Bool {
@@ -332,6 +357,7 @@ public final class AppSettings: ObservableObject {
         self.pinDoubleClickAction = PinDoubleClickAction(rawValue: defaults.string(forKey: keyPrefix + "pinDoubleClickAction") ?? "") ?? .close
         self.autoCopyOCRResult = defaults.object(forKey: keyPrefix + "autoCopyOCRResult") as? Bool ?? true
         self.showQuickAccessOverlay = defaults.object(forKey: keyPrefix + "showQuickAccessOverlay") as? Bool ?? true
+        self.quickAccessCorner = QuickAccessCorner(rawValue: defaults.string(forKey: keyPrefix + "quickAccessCorner") ?? "") ?? .topLeft
         self.hasConfiguredPrivacyRedaction = defaults.object(forKey: keyPrefix + "hasConfiguredPrivacyRedaction") as? Bool ?? false
         if let rawCats = defaults.stringArray(forKey: keyPrefix + "enabledSensitiveCategories") {
             self.enabledSensitiveCategories = Set(rawCats.compactMap { SensitiveCategory(rawValue: $0) })
