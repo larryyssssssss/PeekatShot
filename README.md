@@ -32,6 +32,8 @@ Keep a screenshot, text note, or color card floating above other windows while y
 - **Translation:** use Apple on-device translation when supported languages are installed, or configure cloud providers. Look up individual words and hear pronunciation.
 - **AI questions:** send a screenshot and a question to your selected provider, then continue the conversation with context.
 
+<p><img src="docs/images/translate.webp" width="560" alt="English sample text translated into Simplified Chinese using Apple on-device translation"></p>
+
 <p><img src="docs/images/ask-ai.webp" width="430" alt="AI question window with a capture attached and a prompt to select a model"></p>
 
 Configured cloud translation may send source text to its providers. AI conversations send context and up to three recent images to the selected provider; Google lookup sends text when requested.
