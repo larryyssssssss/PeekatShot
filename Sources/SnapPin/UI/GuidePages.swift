@@ -407,7 +407,7 @@
                 Book.back()
               }
             }, onCancel: { Book.back() }), 480, 456)
-      case "history": mount(HistoryExplorerView(), 820, 540)
+      case "history": mount(HistoryExplorerView(navigation: historyNavigation), 820, 540)
       case "recent":
         mount(
           RecentBrowser(controller: RecentHistoryController.shared, history: HistoryManager.shared),
@@ -496,7 +496,7 @@
         player.apply = { i in
           switch i {
           case 0:
-            vm.text = initial
+            vm.editText(initial)
             vm.showFindReplace = false
             vm.findQuery = ""
             vm.replaceQuery = ""
@@ -614,7 +614,11 @@
       let scale = min(
         1, stage.bounds.width * 0.75 / size.width, stage.bounds.height * 0.72 / size.height)
       let rect = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
-      let controller = PinWindowController(cgImage: image, initialFrame: rect) { [weak self] _ in
+      let controller = PinWindowController(cgImage: image, initialFrame: rect) { [weak self] closed in
+        if self?.pinned === closed, let window = closed.window {
+          self?.closedDemoPins.push(.init(cgImage: image, frame: window.frame,
+            geometry: closed.geometry, opacity: window.alphaValue))
+        }
         self?.pinned = nil
         if self?.player.routing == true {
           Book.open("menu")
@@ -701,11 +705,15 @@
     func showMenu(_ id: String) {
       let menu = NSMenu()
       menuOwner.menuNeedsUpdate(menu)
+      menu.autoenablesItems = false
       func prepare(_ m: NSMenu) {
         for item in m.items {
           if let child = item.submenu {
             prepare(child)
           } else if let sel = item.action {
+            if NSStringFromSelector(sel) == "actionRestoreClosedPin" {
+              item.isEnabled = closedDemoPins.count > 0
+            }
             item.representedObject = NSStringFromSelector(sel)
             item.target = self
             item.action = #selector(menuAction(_:))
@@ -734,6 +742,7 @@
       guard let sel = sender.representedObject as? String else { return }
       let mappings: [String: (String, String)] = [
         "actionStartCapture": ("menu.0", "region"), "actionPinClipboard": ("menu.1", "pin"),
+        "actionShowHistory": ("menu.10", "history"),
         "recent": ("menu.5", "recent"), "actionOpenScreenshotsFolder": ("menu.6", ""),
         "actionShowAIChatHistory": ("more.5", "ai"), "actionShowSettings": ("menu.8", "general"),
         "actionQuit": ("menu.9", ""), "editImage": ("more.2", "edit"),
@@ -748,6 +757,9 @@
         let duration = sel.hasSuffix("3") ? 3 : 5
         Book.hit(duration == 3 ? "more.0" : "more.1")
         DelayedCaptureHUD.shared.startCountdown(seconds: duration) { Book.open("region") }
+      } else if sel == "actionRestoreClosedPin", let snapshot = closedDemoPins.pop() {
+        Book.hit("menu.11")
+        Book.open("pin", snapshot.cgImage)
       } else if sel == "actionToggleAllPins" {
         pinned?.setPinVisible(pinned?.window?.isVisible != true)
         showMenu(model.page)
@@ -837,9 +849,22 @@
             precondition(toolbar?.mosaicStyle == style, style.rawValue)
           }
         }
+        if id == "table" {
+          let vm = TableResultViewModel()
+          vm.table = .init(rows: [["地点"], ["湖畔"]])
+          vm.selectedTab = .markdown
+          vm.source(.markdown).wrappedValue = "独立草稿"
+          vm.cell(1, 0).wrappedValue = "松林"
+          precondition(vm.source(.markdown).wrappedValue == "独立草稿")
+          precondition(vm.source(.csv).wrappedValue.contains("松林"))
+          vm.followPreview()
+          precondition(vm.source(.markdown).wrappedValue.contains("松林"))
+          vm.reset()
+          precondition(!vm.hasEdits && vm.cell(1, 0).wrappedValue == "湖畔")
+        }
         if id == "ocr" {
           let vm = OCRResultViewModel()
-          vm.text = "湖区、湖区"
+          vm.editText("湖区、湖区")
           vm.findQuery = "湖区"
           vm.replaceQuery = "湖畔"
           vm.replaceAllMatches()

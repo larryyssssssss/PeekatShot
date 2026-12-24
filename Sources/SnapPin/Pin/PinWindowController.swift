@@ -9,6 +9,7 @@ import SnapPinCore
 /// - ⌘C 复制、⌘S 保存、O 离线 OCR 识别、Esc/双击关闭
 @MainActor
 final class PinWindowController: NSWindowController, NSWindowDelegate {
+    private let historyItemID: UUID?
     private var sourceImage: CGImage
     private var orientedImage: CGImage?
     private var currentCGImage: CGImage {
@@ -37,7 +38,8 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
     private var actionsPanel: NSPanel?
     private var pendingActionsHide: DispatchWorkItem?
 
-    init(cgImage: CGImage, initialFrame: CGRect, onClosed: @escaping (PinWindowController) -> Void) {
+    init(cgImage: CGImage, initialFrame: CGRect, historyItemID: UUID? = nil, onClosed: @escaping (PinWindowController) -> Void) {
+        self.historyItemID = historyItemID
         self.sourceImage = cgImage
         self.geometry = PinGeometry(size: initialFrame.size)
         self.baseLogicalSize = initialFrame.size
@@ -386,23 +388,7 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func runOCR() {
-        let img = currentCGImage
-        ToastHUD.shared.show(L10n.t("Recognizing text offline…", zh: "正在离线识别贴图文字..."), symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.4)
-        Task {
-            do {
-                let result = try await OCRService.recognizeText(in: img, accurate: true)
-                if AppSettings.shared.autoCopyOCRResult && !result.fullText.isEmpty {
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.setString(result.fullText, forType: .string)
-                    SoundFeedback.play(.copy)
-                }
-                OCRResultWindowController.shared.present(cgImage: img, result: result, historyItemID: nil)
-            } catch {
-                SoundFeedback.play(.error)
-                ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .systemRed)
-            }
-        }
+        CaptureCoordinator.runOCR(currentCGImage, historyItemID: historyItemID)
     }
 
     func openAnnotationEditor() {

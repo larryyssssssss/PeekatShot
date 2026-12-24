@@ -3,25 +3,57 @@ import AppKit
 import SwiftUI
 import SnapPinCore
 
+enum HistorySearch {
+    static func matches(_ items: [HistoryItem], query: String) -> [HistoryItem] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return items }
+        let sizeTerm = term.lowercased().replacingOccurrences(of: "×", with: "x")
+        return items.filter { item in
+            item.ocrText?.localizedCaseInsensitiveContains(term) == true ||
+            item.source.badgeTitle.localizedCaseInsensitiveContains(term) ||
+            "\(item.pixelWidth)x\(item.pixelHeight)".contains(sizeTerm)
+        }
+    }
+}
+
+final class HistoryNavigation: ObservableObject {
+    @Published private(set) var targetID: UUID?
+
+    func select(_ id: UUID?, in items: [HistoryItem]) {
+        guard let id, items.contains(where: { $0.id == id }) else { return }
+        targetID = id
+    }
+
+    func applyPendingSelection(searchText: inout String, selectedIDs: inout Set<UUID>) -> UUID? {
+        guard let id = targetID else { return nil }
+        targetID = nil
+        searchText = ""
+        selectedIDs = [id]
+        return id
+    }
+}
+
 /// 截图历史回溯窗口控制器
 @MainActor
 final class HistoryWindowController {
     static let shared = HistoryWindowController()
 
     private var window: NSWindow?
+    private let navigation = HistoryNavigation()
 
     private init() {}
 
     func hideForCapture() { window?.orderOut(nil) }
 
-    func show() {
+    func show(selecting itemID: UUID? = nil) {
+        navigation.select(itemID, in: HistoryManager.shared.items)
         if let existing = window {
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
 
-        let hosting = NSHostingController(rootView: HistoryExplorerView().tint(SnapPinTheme.accent))
+        let hosting = NSHostingController(rootView: HistoryExplorerView(navigation: navigation).tint(SnapPinTheme.accent))
         let win = EscapeWindow(contentViewController: hosting)
         win.title = L10n.t("PeekatShot · Capture History", zh: "PeekatShot · 截图历史回溯")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
@@ -39,19 +71,14 @@ final class HistoryWindowController {
 
 private struct HistoryExplorerView: View {
     @ObservedObject private var manager = HistoryManager.shared
+    @ObservedObject var navigation = HistoryNavigation()
+    @State private var scrollTarget: UUID?
     @State private var searchText: String = ""
     @State private var selectedIDs: Set<UUID> = []
     @State private var showClearConfirm = false
 
     private var filteredItems: [HistoryItem] {
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return manager.items }
-        return manager.items.filter { item in
-            if item.source.badgeTitle.lowercased().contains(q) { return true }
-            if "\(item.pixelWidth)x\(item.pixelHeight)".contains(q) { return true }
-            if let ocr = item.ocrText, ocr.lowercased().contains(q) { return true }
-            return false
-        }
+        HistorySearch.matches(manager.items, query: searchText)
     }
 
     private var selectedItem: HistoryItem? {
@@ -112,13 +139,19 @@ private struct HistoryExplorerView: View {
             } else {
                 HSplitView {
                     // 左侧缩略图列表
-                    List(filteredItems, selection: $selectedIDs) { item in
-                        HistoryRowView(item: item)
-                            .tag(item.id)
-                            .contentShape(Rectangle())
-
+                    ScrollViewReader { proxy in
+                        List(filteredItems, selection: $selectedIDs) { item in
+                            HistoryRowView(item: item)
+                                .tag(item.id)
+                                .contentShape(Rectangle())
+                        }
+                        .listStyle(.inset)
+                        .onChange(of: scrollTarget, initial: true) {
+                            guard let id = scrollTarget else { return }
+                            proxy.scrollTo(id, anchor: .center)
+                            scrollTarget = nil
+                        }
                     }
-                    .listStyle(.inset)
                     .frame(minWidth: 250, idealWidth: 280, maxWidth: 340)
 
                     // 右侧高清预览与快捷动作
@@ -128,6 +161,10 @@ private struct HistoryExplorerView: View {
                     }
                 }
             }
+        }
+        .onChange(of: navigation.targetID, initial: true) {
+            guard navigation.targetID != nil else { return }
+            scrollTarget = navigation.applyPendingSelection(searchText: &searchText, selectedIDs: &selectedIDs)
         }
         .confirmationDialog(L10n.t("Clear all capture history?", zh: "确定清空全部截图历史吗？"), isPresented: $showClearConfirm, titleVisibility: .visible) {
             Button(L10n.t("Clear All", zh: "清空全部"), role: .destructive) {
@@ -259,7 +296,7 @@ private struct HistoryDetailPane: View {
             HStack(spacing: 10) {
                 Button {
                     if let cg = HistoryManager.shared.loadCGImage(for: item) {
-                        PinManager.shared.pin(cgImage: cg)
+                        PinManager.shared.pin(cgImage: cg, historyItemID: item.id)
                         SoundFeedback.play(.pin)
                     }
                 } label: {

@@ -425,7 +425,7 @@ final class ScrollingCaptureController {
         SoundFeedback.play(.copy)
         if AppSettings.shared.showQuickAccessOverlay {
             let fileURL = recorded.map { HistoryManager.shared.imageURL(for: $0) }
-            QuickAccessOverlayController.shared.present(cgImage: img, existingFileURL: fileURL)
+            QuickAccessOverlayController.shared.present(cgImage: img, existingFileURL: fileURL, historyItemID: recorded?.id)
         } else {
             ToastHUD.shared.show(L10n.t("Copied scrolling capture (\(img.width) × \(img.height))", zh: "长截图已复制（\(img.width) × \(img.height)）"))
         }
@@ -435,8 +435,8 @@ final class ScrollingCaptureController {
         guard let img = stitchedImage else { stopAndCleanup(); return }
         if privateSession { CapturePrivacy.mark(img) }
         stopAndCleanup()
-        HistoryManager.shared.record(cgImage: img, source: .pin)
-        PinManager.shared.pin(cgImage: img)
+        let recorded = HistoryManager.shared.record(cgImage: img, source: .pin)
+        PinManager.shared.pin(cgImage: img, historyItemID: recorded?.id)
         SoundFeedback.play(.pin)
     }
 

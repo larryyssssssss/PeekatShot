@@ -2,6 +2,28 @@ import Foundation
 import AppKit
 import SnapPinCore
 
+struct ClosedPinSnapshot {
+    let cgImage: CGImage
+    let frame: NSRect
+    let geometry: PinGeometry
+    let opacity: CGFloat
+    var historyItemID: UUID? = nil
+}
+
+@MainActor
+struct ClosedPinStack {
+    private var snapshots: [ClosedPinSnapshot] = []
+    var count: Int { snapshots.count }
+
+    mutating func push(_ snapshot: ClosedPinSnapshot) {
+        guard !CapturePrivacy.isPrivate(snapshot.cgImage) else { return }
+        snapshots.append(snapshot)
+        if snapshots.count > 10 { snapshots.removeFirst() }
+    }
+
+    mutating func pop() -> ClosedPinSnapshot? { snapshots.popLast() }
+}
+
 /// 管理所有置顶贴图浮窗（支持从截图贴图、从剪贴板贴图片/纯文本卡片/色值卡片）
 @MainActor
 final class PinManager: ObservableObject {
@@ -10,7 +32,28 @@ final class PinManager: ObservableObject {
     @Published private(set) var controllers: [PinWindowController] = []
     @Published private(set) var allPinsHidden: Bool = false
 
+    @Published private var closedPins = ClosedPinStack()
+
     private init() {}
+
+    var closedPinCount: Int { closedPins.count }
+    var canRestoreClosedPin: Bool { closedPinCount > 0 }
+
+    func clearClosedPins() { closedPins = ClosedPinStack() }
+
+    @discardableResult
+    func restoreLastClosedPin() -> Bool {
+        guard let snapshot = closedPins.pop() else { return false }
+        // 窗口外框包含旋转和操作留白，初始化需要的是未旋转的图片区域。
+        let size = snapshot.geometry.size
+        let frame = CGRect(x: snapshot.frame.midX - size.width / 2,
+                           y: snapshot.frame.midY - size.height / 2,
+                           width: size.width, height: size.height)
+        let controller = showPin(snapshot.cgImage, frame: frame, historyItemID: snapshot.historyItemID)
+        if snapshot.geometry.angle != 0 { controller.rotate(to: snapshot.geometry.angle) }
+        if snapshot.opacity != 1 { controller.setOpacity(snapshot.opacity) }
+        return true
+    }
 
     var activePinCount: Int { controllers.count }
 
@@ -27,7 +70,7 @@ final class PinManager: ObservableObject {
     }
 
     @discardableResult
-    func pin(cgImage: CGImage, at globalFrame: CGRect? = nil) -> PinWindowController {
+    func pin(cgImage: CGImage, at globalFrame: CGRect? = nil, historyItemID: UUID? = nil) -> PinWindowController {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         let scale = screen?.backingScaleFactor ?? 2.0
         let screenRect = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
@@ -67,8 +110,20 @@ final class PinManager: ObservableObject {
             frame = CoordinateConverter.clampRect(raw, inside: screenRect.insetBy(dx: 16, dy: 16))
         }
 
-        let controller = PinWindowController(cgImage: cgImage, initialFrame: frame) { [weak self] closed in
-            self?.controllers.removeAll { $0 === closed }
+        return showPin(cgImage, frame: frame, historyItemID: historyItemID)
+    }
+
+    private func showPin(_ cgImage: CGImage, frame: CGRect, historyItemID: UUID?) -> PinWindowController {
+        // 无痕模式下贴出的剪贴板图片也要在退出无痕后继续受保护。
+        if CapturePrivacy.enabled { CapturePrivacy.mark(cgImage) }
+        let controller = PinWindowController(cgImage: cgImage, initialFrame: frame, historyItemID: historyItemID) { [weak self] closed in
+            guard let self, let index = self.controllers.firstIndex(where: { $0 === closed }) else { return }
+            if let window = closed.window {
+                self.closedPins.push(ClosedPinSnapshot(cgImage: cgImage, frame: window.frame,
+                                                       geometry: closed.geometry, opacity: window.alphaValue,
+                                                       historyItemID: historyItemID))
+            }
+            self.controllers.remove(at: index)
         }
         controllers.append(controller)
         allPinsHidden = false
@@ -141,7 +196,6 @@ final class PinManager: ObservableObject {
 
     func closeAllPins() {
         let list = controllers
-        controllers.removeAll()
         allPinsHidden = false
         for c in list {
             c.closePin()

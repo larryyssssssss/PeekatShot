@@ -272,7 +272,7 @@ private struct OnboardingRootView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L10n.t("Grant Permission by Dragging", zh: "一拖即授权（推荐）"))
                         .font(.system(size: 14, weight: .semibold))
-                    Text(L10n.t("Open System Settings below, drag the PeekatShot icon into the Screen Recording or Accessibility list, then turn on permission.", zh: "点击下方按钮打开系统设置后，直接按住左侧 SnapPin 图标拖入「屏幕录制」或「辅助功能」列表并开启开关即可，无需手动翻找文件夹。"))
+                    Text(L10n.t("Open System Settings below, drag the PeekatShot icon into the Screen Recording or Accessibility list, then turn on permission.", zh: "点击下方按钮打开系统设置后，直接按住左侧 PeekatShot 图标拖入「屏幕录制」或「辅助功能」列表并开启开关即可，无需手动翻找文件夹。"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

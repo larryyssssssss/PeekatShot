@@ -27,7 +27,7 @@ final class OCRResultWindowController {
 
         let hosting = NSHostingController(rootView: OCRResultStudioView(viewModel: viewModel).tint(SnapPinTheme.accent))
         let win = EscapeWindow(contentViewController: hosting)
-        win.title = L10n.t("PeekatShot · Offline OCR", zh: "SnapPin · 离线 OCR 识字")
+        win.title = L10n.t("PeekatShot · Offline OCR", zh: "PeekatShot · 离线 OCR 识字")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 800, height: 500))
         win.minSize = NSSize(width: 660, height: 360)
@@ -63,7 +63,7 @@ private final class OCRResultViewModel: ObservableObject {
         }
     }
 
-    @Published var text: String = ""
+    @Published private(set) var text: String = ""
     @Published var durationMs: Int = 0
     @Published var isRecognizing: Bool = false
     @Published var accurateMode: Bool = true
@@ -77,7 +77,9 @@ private final class OCRResultViewModel: ObservableObject {
     private var rawOCRText: String = ""
     private var reflowedOCRText: String = ""
     private var sourceCGImage: CGImage?
-    private var historyItemID: UUID?
+    private var state = OCRRequestState()
+    private var reflowTask: Task<Void, Never>?
+    private var reRecognizeTask: Task<Void, Never>?
 
     var charCount: Int { text.count }
     var lineCount: Int {
@@ -85,8 +87,14 @@ private final class OCRResultViewModel: ObservableObject {
     }
 
     func load(cgImage: CGImage, result: OCRService.OCRResult, historyItemID: UUID?) {
+        reflowTask?.cancel()
+        reRecognizeTask?.cancel()
+        reRecognizeTask = nil
+        let token = state.beginLoad(historyItemID: historyItemID)
+        isRecognizing = false
+        findQuery = ""
+        replaceQuery = ""
         self.sourceCGImage = cgImage
-        self.historyItemID = historyItemID
         self.previewImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         self.rawOCRText = result.fullText
         self.reflowedOCRText = result.fullText
@@ -97,16 +105,27 @@ private final class OCRResultViewModel: ObservableObject {
         self.showFindReplace = false
 
         // 后台异步补拉带坐标的 OCRTextBox 以生成高质量智能分段文本
-        Task { [weak self] in
-            guard let self else { return }
-            if let boxes = try? await OCRService.recognizeTextBoxes(in: cgImage, accurate: true), !boxes.isEmpty {
-                let reflowed = OCRTextReflow.reflow(boxes).text
-                self.reflowedOCRText = reflowed
-                if self.layoutMode == .smartReflow && !reflowed.isEmpty {
-                    self.text = reflowed
-                }
+        reflowTask = Task { [weak self] in
+            guard !Task.isCancelled,
+                  let boxes = try? await OCRService.recognizeTextBoxes(in: cgImage, accurate: true),
+                  !Task.isCancelled, let self, self.state.loadGeneration == token,
+                  !boxes.isEmpty else { return }
+            let reflowed = OCRTextReflow.reflow(boxes).text
+            guard !reflowed.isEmpty else { return }
+            self.reflowedOCRText = reflowed
+            if self.state.shouldApplyReflow(for: token), self.layoutMode == .smartReflow {
+                self.text = reflowed
             }
         }
+    }
+
+    func editText(_ value: String) {
+        guard value != text else { return }
+        state.markUserEdited()
+        // 用户在重新识别期间继续修改时，以最新输入为准。
+        reRecognizeTask?.cancel()
+        isRecognizing = false
+        text = value
     }
 
     func applyLayoutMode(_ mode: LayoutMode) {
@@ -121,23 +140,33 @@ private final class OCRResultViewModel: ObservableObject {
 
     func rerunOCR() {
         guard let cg = sourceCGImage, !isRecognizing else { return }
+        let captured = state.beginReRecognize()
+        reflowTask?.cancel()
         isRecognizing = true
         let accurate = accurateMode
         let start = CFAbsoluteTimeGetCurrent()
-        Task {
-            defer { self.isRecognizing = false }
+        reRecognizeTask = Task {
+            guard !Task.isCancelled else { return }
+            defer {
+                if !Task.isCancelled, self.state.shouldApplyReRecognize(for: captured.generation) {
+                    self.isRecognizing = false
+                }
+            }
             do {
                 let boxes = try await OCRService.recognizeTextBoxes(in: cg, accurate: accurate)
+                guard !Task.isCancelled, self.state.shouldApplyReRecognize(for: captured.generation) else { return }
                 let raw = boxes.map(\.text).joined(separator: "\n")
                 let reflowed = OCRTextReflow.reflow(boxes).text
                 self.rawOCRText = raw
                 self.reflowedOCRText = reflowed
                 self.text = (self.layoutMode == .smartReflow) ? reflowed : raw
                 self.durationMs = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded())
-                if let id = self.historyItemID, !self.text.isEmpty {
+                if let id = captured.historyItemID,
+                   !self.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     HistoryManager.shared.updateOCRText(self.text, for: id)
                 }
             } catch {
+                guard !Task.isCancelled, self.state.shouldApplyReRecognize(for: captured.generation) else { return }
                 ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .systemRed)
             }
         }
@@ -150,7 +179,7 @@ private final class OCRResultViewModel: ObservableObject {
             ToastHUD.shared.show(L10n.t("No matches for “\(findQuery)”", zh: "未找到「\(findQuery)」"), symbol: "magnifyingglass", accent: .systemOrange)
             return
         }
-        text = text.replacingOccurrences(of: findQuery, with: replaceQuery)
+        editText(text.replacingOccurrences(of: findQuery, with: replaceQuery))
         ToastHUD.shared.show(L10n.t("Replaced \(count) matches", zh: "已替换 \(count) 处"), symbol: "checkmark.circle.fill", accent: .systemGreen)
     }
 
@@ -158,7 +187,7 @@ private final class OCRResultViewModel: ObservableObject {
         let lines = text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        text = lines.joined(separator: "\n")
+        editText(lines.joined(separator: "\n"))
     }
 
     func copyText() {
@@ -223,16 +252,21 @@ private struct OCRResultStudioView: View {
                 .frame(width: 170)
 
                 // 精准 / 快速 切换
-                Picker("", selection: $viewModel.accurateMode) {
+                Picker("", selection: Binding(
+                    get: { viewModel.accurateMode },
+                    set: { mode in
+                        guard mode != viewModel.accurateMode else { return }
+                        viewModel.accurateMode = mode
+                        viewModel.rerunOCR()
+                    }
+                )) {
                     Text(L10n.t("Accurate", zh: "精准")).tag(true)
                     Text(L10n.t("Fast", zh: "快速")).tag(false)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 104)
-                .onChange(of: viewModel.accurateMode) { _, _ in
-                    viewModel.rerunOCR()
-                }
+                .disabled(viewModel.isRecognizing)
 
                 Divider().frame(height: 16).overlay(SnapPinTheme.divider)
 
@@ -346,7 +380,10 @@ private struct OCRResultStudioView: View {
 
                 // 右侧正文编辑区
                 ZStack {
-                    TextEditor(text: $viewModel.text)
+                    TextEditor(text: Binding(
+                        get: { viewModel.text },
+                        set: { viewModel.editText($0) }
+                    ))
                         .font(.system(size: 14, weight: .regular))
                         .lineSpacing(4)
                         .scrollContentBackground(.hidden)

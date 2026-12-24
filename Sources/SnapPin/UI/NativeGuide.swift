@@ -186,6 +186,8 @@
     var hostedSize = CGSize.zero
     var demoImage: CGImage!
     var pinned: PinWindowController?
+    var closedDemoPins = ClosedPinStack()
+    var historyNavigation = HistoryNavigation()
     var previousPages = [String]()
     var sceneTimer: Timer?
     var recordAlert: NSAlert?

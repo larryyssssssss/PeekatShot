@@ -501,7 +501,7 @@
           if let item = HistoryManager.shared.items.dropFirst().first { r.select(item) }
         }
         try await tap("recent.1", "展开大图预览")
-        try await tap("recent.9", "放大，检查文字细节")
+        try await tap("recent.10", "放大，检查文字细节")
         try await tap("recent.1", "回到多排网格")
       case "collage":
         let c = CollageController.shared

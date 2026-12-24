@@ -42,7 +42,7 @@ final class QuickAccessOverlayController {
 
     private init() {}
 
-    func present(cgImage: CGImage, existingFileURL: URL? = nil) {
+    func present(cgImage: CGImage, existingFileURL: URL? = nil, historyItemID: UUID? = nil) {
         guard AppSettings.shared.showQuickAccessOverlay else { return }
 
         // 超过最大堆叠数时，自动淘汰最早的一张（最底部/最远端）
@@ -94,13 +94,13 @@ final class QuickAccessOverlayController {
             onPin: { [weak self] in
                 let img = cgImage
                 self?.dismiss(id: id)
-                PinManager.shared.pin(cgImage: img)
+                PinManager.shared.pin(cgImage: img, historyItemID: historyItemID)
                 SoundFeedback.play(.pin)
             },
             onAnnotate: { [weak self] in
                 let img = cgImage
                 self?.dismiss(id: id)
-                let pin = PinManager.shared.pin(cgImage: img)
+                let pin = PinManager.shared.pin(cgImage: img, historyItemID: historyItemID)
                 pin.openAnnotationEditor()
             },
             onTranslate: { [weak self] in
@@ -111,11 +111,7 @@ final class QuickAccessOverlayController {
             onOCR: { [weak self] in
                 let img = cgImage
                 self?.dismiss(id: id)
-                Task {
-                    if let res = try? await OCRService.recognizeText(in: img, accurate: true) {
-                        OCRResultWindowController.shared.present(cgImage: img, result: res, historyItemID: nil)
-                    }
-                }
+                CaptureCoordinator.runOCR(img, historyItemID: historyItemID)
             },
             onSave: { [weak self] in
                 let img = cgImage

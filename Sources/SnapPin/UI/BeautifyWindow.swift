@@ -25,7 +25,7 @@ final class BeautifyWindowController {
 
         let hosting = NSHostingController(rootView: BeautifyStudioView(viewModel: viewModel).tint(SnapPinTheme.accent))
         let win = EscapeWindow(contentViewController: hosting)
-        win.title = L10n.t("PeekatShot · Screenshot Studio", zh: "SnapPin · 截图美化与水印工作室")
+        win.title = L10n.t("PeekatShot · Screenshot Studio", zh: "PeekatShot · 截图美化与水印工作室")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.setContentSize(NSSize(width: 960, height: 630))
         win.minSize = NSSize(width: 780, height: 520)
@@ -104,8 +104,8 @@ private final class BeautifyViewModel: ObservableObject {
 
     func pinResult() {
         guard let img = renderedCGImage else { return }
-        HistoryManager.shared.record(cgImage: img, source: .pin)
-        PinManager.shared.pin(cgImage: img)
+        let recorded = HistoryManager.shared.record(cgImage: img, source: .pin)
+        PinManager.shared.pin(cgImage: img, historyItemID: recorded?.id)
         SoundFeedback.play(.pin)
     }
 

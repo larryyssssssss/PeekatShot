@@ -700,12 +700,11 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     }
 
     private func runOCR() {
-        guard let img = exportAnnotatedImage() else { return }
-        Task {
-            if let res = try? await OCRService.recognizeText(in: img, accurate: true) {
-                OCRResultWindowController.shared.present(cgImage: img, result: res, historyItemID: nil)
-            }
+        guard let img = exportAnnotatedImage() else {
+            ToastHUD.shared.show(L10n.t("Could not prepare image for OCR", zh: "无法生成识别所需的标注图片"), symbol: "exclamationmark.triangle.fill", accent: .systemRed)
+            return
         }
+        CaptureCoordinator.runOCR(img)
     }
 
     private func runQRCode() {

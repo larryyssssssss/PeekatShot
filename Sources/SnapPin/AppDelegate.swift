@@ -5,7 +5,7 @@ import SnapPinCore
 
 /// SnapPin 应用委托：负责菜单栏常驻、全局快捷键路由与窗口协调
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var statusItem: NSStatusItem!
     private var cancellables: Set<AnyCancellable> = []
 
@@ -126,6 +126,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(actionPinClipboard)
         ))
 
+        let restore = makeMenuItem(
+            title: L10n.t("Restore Closed Pin", zh: "恢复刚关闭的贴图"),
+            shortcutHint: nil, symbol: "arrow.uturn.backward",
+            action: #selector(actionRestoreClosedPin)
+        )
+        restore.isEnabled = PinManager.shared.canRestoreClosedPin
+        menu.addItem(restore)
+
         // 2. 动态贴图控制区（仅桌面有贴图时才显示）
         let pinCount = PinManager.shared.activePinCount
         if pinCount > 0 {
@@ -170,6 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shortcutHint: hotKeys[.recentHistory]?.displayString,
             symbol: "clock.arrow.circlepath",
             action: #selector(recent)
+        ))
+        menu.addItem(makeMenuItem(
+            title: L10n.t("Screenshot History…", zh: "截图历史管理…"),
+            shortcutHint: nil,
+            symbol: "photo.stack",
+            action: #selector(actionShowHistory)
         ))
 
         menu.addItem(makeMenuItem(
@@ -317,6 +331,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func actionPinClipboard() {
         PinManager.shared.pinFromClipboard()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(actionRestoreClosedPin) || PinManager.shared.canRestoreClosedPin
+    }
+
+    @objc private func actionRestoreClosedPin() {
+        PinManager.shared.restoreLastClosedPin()
     }
 
     @objc private func actionToggleAllPins() {

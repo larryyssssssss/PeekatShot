@@ -271,7 +271,7 @@ final class RegionRecorderController {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
             let ext = isGIF ? "gif" : "mp4"
-            let defaultName = "SnapPin_Record_\(formatter.string(from: Date())).\(ext)"
+            let defaultName = "PeekatShot_Record_\(formatter.string(from: Date())).\(ext)"
 
             let panel = NSSavePanel()
             panel.title = isGIF ? L10n.t("Export GIF", zh: "导出高清 GIF 动图") : L10n.t("Export MP4", zh: "导出高清 MP4 视频")

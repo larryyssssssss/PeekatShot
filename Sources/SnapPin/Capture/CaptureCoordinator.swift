@@ -161,14 +161,14 @@ final class CaptureCoordinator {
             // 开启左下角 5 秒快捷卡片时不再重复弹底部 Toast，避免双提示打架；直接复用刚保存的文件，零重复编码
             if AppSettings.shared.showQuickAccessOverlay {
                 let fileURL = recorded.map { HistoryManager.shared.imageURL(for: $0) }
-                QuickAccessOverlayController.shared.present(cgImage: cgImage, existingFileURL: fileURL)
+                QuickAccessOverlayController.shared.present(cgImage: cgImage, existingFileURL: fileURL, historyItemID: recorded?.id)
             } else {
                 ToastHUD.shared.show(L10n.t("Copied image (\(cgImage.width) × \(cgImage.height))", zh: "已复制到剪贴板（\(cgImage.width) × \(cgImage.height)）"))
             }
 
         case .pin(let cgImage, let globalFrame):
-            HistoryManager.shared.record(cgImage: cgImage, source: .pin)
-            PinManager.shared.pin(cgImage: cgImage, at: globalFrame)
+            let recorded = HistoryManager.shared.record(cgImage: cgImage, source: .pin)
+            PinManager.shared.pin(cgImage: cgImage, at: globalFrame, historyItemID: recorded?.id)
             SoundFeedback.play(.pin)
 
         case .save(let cgImage):
@@ -202,49 +202,58 @@ final class CaptureCoordinator {
 
         case .ocr(let cgImage):
             let recorded = HistoryManager.shared.record(cgImage: cgImage, source: .ocr)
-            ToastHUD.shared.show(L10n.t("Recognizing text offline…", zh: "正在离线识别文字..."), symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.5)
-            Task {
-                do {
-                    let result = try await OCRService.recognizeText(in: cgImage, accurate: true)
-                    if let itemID = recorded?.id, !result.fullText.isEmpty {
-                        HistoryManager.shared.updateOCRText(result.fullText, for: itemID)
-                    }
-                    if AppSettings.shared.autoCopyOCRResult && !result.fullText.isEmpty {
-                        let pb = NSPasteboard.general
-                        pb.clearContents()
-                        pb.setString(result.fullText, forType: .string)
-                        SoundFeedback.play(.copy)
-                    }
-                    OCRResultWindowController.shared.present(
-                        cgImage: cgImage,
-                        result: result,
-                        historyItemID: recorded?.id
-                    )
-                } catch {
-                    SoundFeedback.play(.error)
-                    ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 2.5)
-                }
-            }
+            Self.runOCR(cgImage, historyItemID: recorded?.id)
         }
     }
 
     static func quickOCR(_ image: CGImage) {
-        let original = NSPasteboard.general.changeCount
-        Task {
+        runOCR(image, forceCopy: true)
+    }
+
+    static func runOCR(_ image: CGImage, historyItemID: UUID? = nil, forceCopy: Bool = false) {
+        let policy = OCRClipboardPolicy(initialChangeCount: NSPasteboard.general.changeCount)
+        let originalID = CapturePrivacy.isPrivate(image) ? nil : historyItemID
+        ToastHUD.shared.show(L10n.t("Recognizing text offline…", zh: "正在离线识别文字…"), symbol: "doc.text.viewfinder", accent: .systemBlue, duration: 1.5)
+        Task { @MainActor in
             do {
                 let result = try await OCRService.recognizeText(in: image, accurate: true)
+                let id = CapturePrivacy.isPrivate(image) ? nil : originalID
                 let pasteboard = NSPasteboard.general
-                guard !result.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      pasteboard.changeCount == original else {
-                    ToastHUD.shared.show(L10n.t("Clipboard unchanged because no text was found or new content was copied", zh: "无文字或剪贴板已更新，保留原内容"))
-                    OCRResultWindowController.shared.present(cgImage: image, result: result, historyItemID: nil)
-                    return
+                let outcome = policy.copy(
+                    result.fullText,
+                    autoCopyEnabled: AppSettings.shared.autoCopyOCRResult,
+                    forceCopy: forceCopy,
+                    currentChangeCount: pasteboard.changeCount
+                ) { text in
+                    pasteboard.clearContents()
+                    return pasteboard.setString(text, forType: .string)
                 }
-                pasteboard.clearContents()
-                pasteboard.setString(result.fullText, forType: .string)
-                ToastHUD.shared.show(L10n.t("Copied text", zh: "文字已复制"))
+                if let id, outcome != .skippedEmpty {
+                    HistoryManager.shared.updateOCRText(result.fullText, for: id)
+                }
+                switch outcome {
+                case .copied:
+                    if forceCopy {
+                        ToastHUD.shared.show(L10n.t("Copied text", zh: "文字已复制"))
+                        return
+                    }
+                    SoundFeedback.play(.copy)
+                case .skippedEmpty:
+                    ToastHUD.shared.show(L10n.t("No text found", zh: "未识别到文字"))
+                case .skippedPasteboardChanged:
+                    ToastHUD.shared.show(L10n.t("New clipboard content kept", zh: "剪贴板已更新，已保留新内容"))
+                case .writeFailed:
+                    ToastHUD.shared.show(L10n.t("Could not copy text", zh: "文字复制失败"), symbol: "exclamationmark.triangle", accent: .systemOrange)
+                case .skippedDisabled:
+                    break
+                }
+                OCRResultWindowController.shared.present(cgImage: image, result: result, historyItemID: id)
             } catch {
-                ToastHUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle")
+                SoundFeedback.play(.error)
+                ToastHUD.shared.show(
+                    L10n.t("Text recognition failed: \(error.localizedDescription)", zh: "文字识别失败：\(error.localizedDescription)"),
+                    symbol: "exclamationmark.triangle.fill", accent: .systemRed, duration: 2.5
+                )
             }
         }
     }
@@ -268,7 +277,7 @@ final class CaptureCoordinator {
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let defaultName = "SnapPin_\(formatter.string(from: Date())).\(format.fileExtension)"
+        let defaultName = "PeekatShot_\(formatter.string(from: Date())).\(format.fileExtension)"
 
         let panel = NSSavePanel()
         panel.title = L10n.t("Save Screenshot", zh: "保存截图")

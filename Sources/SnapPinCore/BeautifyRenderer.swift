@@ -53,7 +53,7 @@ public struct WatermarkOptions: Equatable, Sendable {
     public init(
         mode: Mode = .none,
         layout: Layout = .bottomRight,
-        text: String = "@SnapPin",
+        text: String = "@PeekatShot",
         fontSize: CGFloat = 18,
         opacity: CGFloat = 0.42,
         angleDegrees: CGFloat = -28,

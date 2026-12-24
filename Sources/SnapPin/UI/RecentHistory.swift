@@ -14,8 +14,7 @@ struct RecentSelection {
     }
 
     func matches(_ items: [HistoryItem]) -> [HistoryItem] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return items.filter { term.isEmpty || $0.ocrText?.localizedCaseInsensitiveContains(term) == true }
+        HistorySearch.matches(items, query: query)
     }
 
     func current(_ items: [HistoryItem]) -> HistoryItem? {
@@ -138,12 +137,22 @@ final class RecentHistoryController: ObservableObject {
         return true
     }
 
+    func manageHistory() {
+#if NATIVE_GUIDE
+        Book.open("history")
+#else
+        let selectedItem = selection.current(results)
+        panel?.orderOut(nil)
+        HistoryWindowController.shared.show(selecting: selectedItem?.id)
+#endif
+    }
+
     func finish(copy: Bool) {
         guard let item = selection.current(results),
               let image = history.loadCGImage(for: item) else { NSSound.beep(); return }
         panel?.orderOut(nil)
         if copy { CaptureCoordinator.copyImageToPasteboard(image); SoundFeedback.play(.copy) }
-        else { PinManager.shared.pin(cgImage: image); SoundFeedback.play(.pin) }
+        else { PinManager.shared.pin(cgImage: image, historyItemID: item.id); SoundFeedback.play(.pin) }
     }
 }
 
@@ -161,7 +170,7 @@ private struct RecentBrowser: View {
                 Text(L10n.t("\(items.count) captures", zh: "\(items.count) 张截图"))
                     .foregroundStyle(.secondary).font(.callout.monospacedDigit())
                 Spacer()
-                TextField(L10n.t("Search OCR", zh: "搜索 OCR 文字"), text: $controller.selection.query)
+                TextField(L10n.t("Search text, size or type", zh: "搜索 OCR 文字、尺寸或类型"), text: $controller.selection.query)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 220)
                     .onChange(of: controller.selection.query) {
@@ -289,6 +298,7 @@ private struct RecentBrowser: View {
             Text(L10n.t("Arrows to browse · Space to expand", zh: "方向键浏览 · 空格展开"))
                 .font(.caption).foregroundStyle(.secondary)
             Spacer()
+            SwiftUI.Button(L10n.t("Manage History", zh: "管理历史")) { controller.manageHistory() }
             Button(L10n.t("⌘C Copy", zh: "⌘C 复制")) { controller.finish(copy: true) }
                 .disabled(current == nil)
             Button(L10n.t("↩ Pin", zh: "↩ 贴图")) { controller.finish(copy: false) }

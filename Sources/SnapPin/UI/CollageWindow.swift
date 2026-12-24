@@ -87,14 +87,37 @@ final class CollageController: NSObject, ObservableObject, NSWindowDelegate {
             rendering = false
             guard window?.isVisible == true, entries.count == images.count else { return }
             guard let output else { warning = L10n.t("Could not create the collage. Reduce the number of images or the spacing.", zh: "无法创建拼图，请减少图片或间距"); return }
-            if images.contains(where: CapturePrivacy.isPrivate) { CapturePrivacy.mark(output) }
-            if save { CaptureCoordinator.presentSavePanel(for: output) }
-            else {
-                CaptureCoordinator.copyImageToPasteboard(output)
+            Self.finishExport(output, images: images, history: .shared) { image in
+                if save { return CaptureCoordinator.presentSavePanel(for: image) }
+                guard Self.copyCollage(image) else {
+                    self.warning = L10n.t("Could not copy the collage.", zh: "无法复制拼图")
+                    return false
+                }
                 SoundFeedback.play(.copy)
                 ToastHUD.shared.show(L10n.t("Collage copied", zh: "拼图已复制"))
+                return true
             }
         }
+    }
+
+    static func finishExport(_ output: CGImage, images: [CGImage], history: HistoryManager,
+                             deliver: (CGImage) -> Bool) {
+        if images.contains(where: CapturePrivacy.isPrivate) { CapturePrivacy.mark(output) }
+        guard deliver(output) else { return }
+        history.record(cgImage: output, source: .screenshot)
+    }
+
+    // CaptureCoordinator 的复制方法不返回写入结果。保留两种格式，任一种成功即可。
+    private static func copyCollage(_ image: CGImage) -> Bool {
+        let rep = NSBitmapImageRep(cgImage: image)
+        let png = rep.representation(using: .png, properties: [:])
+        let tiff = rep.tiffRepresentation
+        guard png != nil || tiff != nil else { return false }
+        let board = NSPasteboard.general
+        board.clearContents()
+        let wrotePNG = png.map { board.setData($0, forType: .png) } ?? false
+        let wroteTIFF = tiff.map { board.setData($0, forType: .tiff) } ?? false
+        return wrotePNG || wroteTIFF
     }
 }
 

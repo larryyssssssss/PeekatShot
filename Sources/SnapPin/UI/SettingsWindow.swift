@@ -412,7 +412,7 @@ private struct PermissionsSettingsTab: View {
                     .padding(6)
                     .background(SnapPinTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(SnapPinTheme.accent.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
-                    .help(L10n.t("Drag the PeekatShot icon into the list in System Settings", zh: "按住并拖动 SnapPin 图标到右侧系统设置列表中"))
+                    .help(L10n.t("Drag the PeekatShot icon into the list in System Settings", zh: "按住并拖动 PeekatShot 图标到右侧系统设置列表中"))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.t("Drag this app icon into the list in System Settings", zh: "按住左侧图标，直接拖入系统设置列表即可秒速授权"))
