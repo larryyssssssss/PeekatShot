@@ -213,8 +213,8 @@ private struct GeneralSettingsTab: View {
                 }
                 Toggle(isOn: $settings.autoIndexHistoryOCR) {
                     Text(L10n.t("Auto-index new captures for search", zh: "自动为新截图建立本地搜索索引"))
-                    Text(L10n.t("Text recognition runs offline on this Mac. Private captures are never indexed.",
-                                zh: "仅在本机离线识别文字，无痕截图不会建立索引。"))
+                    Text(L10n.t("Text recognition runs offline on this Mac.",
+                                zh: "仅在本机离线识别文字，方便后续按内容搜索。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

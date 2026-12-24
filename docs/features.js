@@ -711,7 +711,11 @@ changes["general/保留可编辑工程"] = [
   ...changes["history/继续编辑"],
 ];
 changes["menu/恢复刚关闭的贴图"] = [["工作区", "无已关闭贴图时在菜单栏灰显占位。", "改为仅在有可恢复贴图时动态显示。", "AppDelegate.swift"]];
-changes["more/一键隐藏桌面图标"] = [["工作区", "位于「更多工具」二级菜单。", "已从菜单栏移除，同时取消「更多工具」二级菜单，将无痕模式提至一级菜单，新手引导与检查更新收进偏好设置。", "AppDelegate.swift · UI/SettingsWindow.swift"]];
+changes["more/无痕模式"] = [
+  ["工作区", "菜单栏提供「无痕模式 · 不留历史」开关。", "已从菜单栏与界面文案中移除无痕模式入口，进一步精简主菜单。", "AppDelegate.swift · UI/SettingsWindow.swift · UI/HistoryWindow.swift"],
+  ...(changes["more/无痕模式"] ?? []),
+];
+changes["more/一键隐藏桌面图标"] = [["工作区", "位于「更多工具」二级菜单。", "已从菜单栏移除，同时取消「更多工具」二级菜单，新手引导与检查更新收进偏好设置。", "AppDelegate.swift · UI/SettingsWindow.swift"]];
 changes["capture/自动打码 X"] = [["工作区", "在截图主工具栏独立占一个按钮。", "已合并进马赛克第二排样式栏左侧，快捷键 X 保持直达。", "Capture/CaptureToolbarView.swift"]];
 for (const label of ["聚光灯 9", "像素标尺 M", "识别二维码 Q", "截图美化 B"]) {
   const history = changes["capture/" + label] ??= [];

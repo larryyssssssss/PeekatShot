@@ -223,7 +223,7 @@ private struct HistoryExplorerView: View {
                     Text(manager.items.isEmpty ? L10n.t("No captures in history yet", zh: "还没有截图历史") : L10n.t("No matching captures", zh: "没有匹配的历史记录"))
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                    Text(L10n.t("Captures taken with Private Mode off appear here.", zh: "关闭无痕模式后，截图可在这里回看。"))
+                    Text(L10n.t("Captured screenshots appear here automatically.", zh: "截屏后的图片会自动保留在这里，方便搜索与回看。"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }

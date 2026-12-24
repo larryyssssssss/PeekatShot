@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func updateStatusIcon(_ icon: MenuBarIcon) {
-        statusItem.button?.image = icon.image(privateMode: CapturePrivacy.enabled)
+        statusItem.button?.image = icon.image(privateMode: false)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -97,19 +97,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         statusItem.button?.toolTip = L10n.t("PeekatShot — Capture, Pin, Translate & Ask AI", zh: "PeekatShot — 截屏、贴图、翻译与 AI 助手")
 
         let hotKeys = AppSettings.shared.hotKeys.filter { HotKeyManager.shared.registrationErrors[$0.key] == nil }
-
-        // 若开启无痕模式，在顶部醒目提示，点击可直接退出无痕
-        if CapturePrivacy.enabled {
-            let banner = makeMenuItem(
-                title: L10n.t("Private Mode On · Click to Exit", zh: "无痕模式已开启 · 点击退出"),
-                shortcutHint: nil,
-                symbol: "eye.slash.fill",
-                action: #selector(togglePrivacy)
-            )
-            banner.state = .on
-            menu.addItem(banner)
-            menu.addItem(.separator())
-        }
 
         // 1. 核心高频动作
         menu.addItem(makeMenuItem(
@@ -190,15 +177,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             ))
         }
 
-        let privacy = makeMenuItem(
-            title: L10n.t("Private Mode (No History)", zh: "无痕模式 · 不留历史"),
-            shortcutHint: nil,
-            symbol: "eye.slash",
-            action: #selector(togglePrivacy)
-        )
-        privacy.state = CapturePrivacy.enabled ? .on : .off
-        menu.addItem(privacy)
-
         menu.addItem(.separator())
 
         // 4. 设置与退出（使用原生 keyEquivalent 右对齐）
@@ -251,18 +229,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     // MARK: - Menu Actions
 
-    @objc private func togglePrivacy() {
-        CapturePrivacy.enabled.toggle()
-        AIChatWindowController.shared.dismiss()
-        updateStatusIcon(AppSettings.shared.menuBarIcon)
-        ToastHUD.shared.show(
-            CapturePrivacy.enabled
-                ? L10n.t("Private Mode On · Captures won't be saved to history", zh: "无痕已开启 · 不保存历史，剪贴板与云请求仍有效")
-                : L10n.t("Private Mode Off", zh: "无痕已关闭")
-        )
-    }
-    @objc private func toggleProjects() { EditableCapture.enabled.toggle() }
-    @objc private func collage() { CollageController.shared.show() }
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.isFileURL { ProjectEditor.open(url: url) }
     }
