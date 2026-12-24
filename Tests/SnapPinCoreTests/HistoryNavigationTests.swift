@@ -8,18 +8,18 @@ final class HistoryNavigationTests: XCTestCase {
     private let second = HistoryItem(id: UUID(), createdAt: Date(), pixelWidth: 1920, pixelHeight: 1080,
                                      imageFileName: "second.png", source: .ocr, ocrText: nil)
 
-    func testRecentSearchMatchesTextTypeAndDimensions() {
+    func testHistorySearchMatchesTextTypeAndDimensions() {
         let items = [first, second]
-        XCTAssertEqual(RecentSelection(query: "  wOrLD ").matches(items), [first])
-        XCTAssertEqual(RecentSelection(query: first.source.badgeTitle).matches(items), [first])
+        XCTAssertEqual(HistorySearch.matches(items, query: HistoryQuery(keyword: "  wOrLD ")), [first])
+        XCTAssertEqual(HistorySearch.matches(items, query: HistoryQuery(keyword: first.source.badgeTitle)), [first])
         for query in ["oCr", "1920x1080", "1920X1080", "1920×1080"] {
-            XCTAssertEqual(RecentSelection(query: query).matches(items), [second], query)
+            XCTAssertEqual(HistorySearch.matches(items, query: HistoryQuery(keyword: query)), [second], query)
         }
-        XCTAssertEqual(RecentSelection(query: "  ").matches(items), items)
-        XCTAssertTrue(RecentSelection(query: "1080x1920").matches(items).isEmpty)
+        XCTAssertEqual(HistorySearch.matches(items, query: HistoryQuery(keyword: "  ")), items)
+        XCTAssertTrue(HistorySearch.matches(items, query: HistoryQuery(keyword: "1080x1920")).isEmpty)
     }
 
-    func testBothBrowsersFilterByApplicationFavoriteAndDate() throws {
+    func testHistoryFiltersByApplicationFavoriteAndDate() throws {
         let now = Date(timeIntervalSince1970: 1_750_000_000)
         func capture(_ daysAgo: Int, _ app: String?, favorite: Bool = false) throws -> HistoryItem {
             let date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -daysAgo, to: now))
@@ -33,13 +33,10 @@ final class HistoryNavigationTests: XCTestCase {
         let older = try capture(30, nil)
         let items = [today, week, month, older]
         func check(_ query: HistoryQuery, _ expected: [HistoryItem], line: UInt = #line) {
-            var recent = RecentSelection()
-            recent.filters = query
-            XCTAssertEqual(recent.matches(items, now: now), expected, line: line)
             XCTAssertEqual(HistorySearch.matches(items, query: query, now: now), expected, line: line)
         }
 
-        XCTAssertEqual(RecentSelection(query: "sAfArI").matches(items), [today, week])
+        XCTAssertEqual(HistorySearch.matches(items, query: HistoryQuery(keyword: "sAfArI")), [today, week])
         check(HistoryQuery(keyword: "saf 640x480"), [today, week])
         check(HistoryQuery(sourceApp: "notes"), [month])
         check(HistoryQuery(favoritesOnly: true), [week, month])
@@ -48,6 +45,28 @@ final class HistoryNavigationTests: XCTestCase {
         check(HistoryQuery(dateFilter: .last30Days), [today, week, month])
         check(HistoryQuery(dateFilter: .last7Days, favoritesOnly: true, sourceApp: "Safari"), [week])
         check(HistoryQuery(dateFilter: .today, favoritesOnly: true), [])
+    }
+
+    func testSwitchingLayoutChangesArrowNavigation() throws {
+        let items = [first, second, HistoryItem(id: UUID(), createdAt: Date(), pixelWidth: 1, pixelHeight: 1,
+                                               imageFileName: "third.png", source: .screenshot)]
+        let grid = HistoryLayout.grid
+        let columns = grid.columns(for: 300)
+        XCTAssertEqual(columns, 2)
+        let down = try XCTUnwrap(grid.offset(for: 125, columns: columns))
+        let right = try XCTUnwrap(grid.offset(for: 124, columns: columns))
+        XCTAssertEqual(HistoryNavigation.steppedID(from: first.id, offset: down, in: items), items[2].id)
+        XCTAssertEqual(HistoryNavigation.steppedID(from: first.id, offset: right, in: items), second.id)
+
+        let list = grid.toggled
+        XCTAssertEqual(list.toggled, grid)
+        let listColumns = list.columns(for: 300)
+        XCTAssertEqual(listColumns, 1)
+        XCTAssertNil(list.offset(for: 124, columns: listColumns))
+        let up = try XCTUnwrap(list.offset(for: 126, columns: listColumns))
+        XCTAssertEqual(HistoryNavigation.steppedID(from: items[2].id, offset: up, in: items), second.id)
+        XCTAssertEqual(HistoryNavigation.steppedID(from: first.id, offset: up, in: items), first.id)
+        XCTAssertNil(HistoryNavigation.steppedID(from: first.id, offset: down, in: []))
     }
 
     func testPendingNavigationClearsEveryFilterOnlyForValidTargets() {

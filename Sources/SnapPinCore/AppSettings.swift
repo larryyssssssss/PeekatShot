@@ -356,9 +356,16 @@ public final class AppSettings: ObservableObject {
         let needsDefaultCapture = defaults.object(forKey: hotKeysKey) == nil
             && defaults.object(forKey: L10n.languageKey) == nil
             && !defaults.bool(forKey: Self.onboardingCompletionKey)
-        if let data = defaults.data(forKey: hotKeysKey),
-           let decoded = try? JSONDecoder().decode([HotKeyAction: KeyCombo].self, from: data) {
-            self.hotKeys = decoded
+        let storedHotKeys = defaults.data(forKey: hotKeysKey)
+        let decodedHotKeys = storedHotKeys.flatMap { try? JSONDecoder().decode(StoredHotKeys.self, from: $0) }
+        if let values = decodedHotKeys?.values {
+            var bindings = Dictionary(uniqueKeysWithValues: values.compactMap { key, combo in
+                HotKeyAction(rawValue: key).map { ($0, combo) }
+            })
+            if bindings[.recentHistory] == nil {
+                bindings[.recentHistory] = values["manageHistory"]
+            }
+            self.hotKeys = bindings
         } else {
             self.hotKeys = needsDefaultCapture ? [.capture: .defaultCapture] : [:]
         }
@@ -497,7 +504,7 @@ public final class AppSettings: ObservableObject {
         if !secured && !vaultUnavailable && (!providerConfigs.isEmpty || defaults.object(forKey: keyPrefix + "customTranslateAPIKey") != nil) {
             saveProviderConfigs()
         }
-        if needsDefaultCapture { saveHotKeys() }
+        if needsDefaultCapture || decodedHotKeys?.values["manageHistory"] != nil { saveHotKeys() }
     }
 
     public func config(for providerID: String, defaultBaseURL: String) -> TranslationProviderConfig {
@@ -636,8 +643,29 @@ public final class AppSettings: ObservableObject {
     }
 
     private func saveHotKeys() {
-        if let data = try? JSONEncoder().encode(hotKeys) {
+        if let data = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })) {
             defaults.set(data, forKey: keyPrefix + "hotKeys")
         }
+    }
+}
+
+
+private struct StoredHotKeys: Decodable {
+    let values: [String: KeyCombo]
+
+    init(from decoder: Decoder) throws {
+        if let keyed = try? decoder.singleValueContainer().decode([String: KeyCombo].self) {
+            values = keyed
+            return
+        }
+
+        // Codable dictionaries with enum keys used alternating keys and values.
+        var legacy = try decoder.unkeyedContainer()
+        var bindings: [String: KeyCombo] = [:]
+        while !legacy.isAtEnd {
+            let action = try legacy.decode(String.self)
+            bindings[action] = try legacy.decodeIfPresent(KeyCombo.self)
+        }
+        values = bindings
     }
 }

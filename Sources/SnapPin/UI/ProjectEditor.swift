@@ -1,27 +1,9 @@
 import AppKit
 import SnapPinCore
 import ImageIO
-import UniformTypeIdentifiers
 
 @MainActor
 enum ProjectEditor {
-    static func choose() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .tiff]
-        panel.canChooseDirectories = false
-        NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url { open(url: url) }
-    }
-
-    static func clipboard() {
-        guard let ns = NSImage(pasteboard: .general),
-              let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            ToastHUD.shared.show(L10n.t("No image on the clipboard", zh: "剪贴板没有图片"))
-            return
-        }
-        show(cg)
-    }
-
     static func decode(_ url: URL) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],

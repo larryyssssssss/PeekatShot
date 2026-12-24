@@ -311,11 +311,11 @@
       let entries =
         id == "menu"
         ? [
-          ("actionStartCapture", "region", "开始截屏"), ("recent", "recent", "最近截图"),
+          ("actionStartCapture", "region", "开始截屏"), ("actionShowHistory", "history", "截图历史"),
           ("actionShowSettings", "general", "偏好设置"),
         ]
         : [
-          ("editImage", "edit", "打开图片编辑"), ("collage", "collage", "连续截图与拼图"),
+          ("collage", "collage", "连续截图与拼图"),
           ("togglePrivacy", "", "无痕模式"), ("actionCheckForUpdates", "update", "检查更新"),
         ]
       let (selector, dest, title) = entries[chosen]
@@ -482,13 +482,14 @@
           try await pageTour("beauty")
           try await link("beauty.10", "export", "另存为一份新图片")
         }
-      case ("recent", 1):
-        let r = RecentHistoryController.shared
-        let previous = r.selection
-        restore = { r.selection = previous }
-        try await mark(0.87, 0.04, 3, "输入「湖区」，定位含这段文字的图片") { r.selection.query = "湖区" }
-        try await tap("recent.5", "把找到的图片贴到桌面")
-        try await follow("pin")
+      case ("history", 4):
+        try await tap("history.22", "切换到列表浏览")
+        try await tap("history.22", "回到多列缩略图网格")
+        try await tap("history.23", "展开当前截图")
+        try await tap("history.26", "放大并查看细节")
+        try await tap("history.25", "恢复整图预览")
+        try await tap("history.23", "返回历史浏览")
+        try await tap("history.21", "查看截图目录入口")
       case ("region", 1):
         host.canvas.resetToIdleHover()
         try await move(CGPoint(x: 290, y: 376), in: host.canvas)

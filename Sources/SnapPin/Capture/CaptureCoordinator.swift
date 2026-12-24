@@ -53,8 +53,8 @@ final class CaptureCoordinator {
         // 排除临时浮层，保留贴图及其他主体窗口。
         var excludedTransientWindows = Set(QuickAccessOverlayController.shared.activeWindowNumbers)
         excludedTransientWindows.formUnion(PinManager.shared.visibleActionsWindowNumbers)
-        if let recentWindow = RecentHistoryController.shared.visibleWindowNumber {
-            excludedTransientWindows.insert(recentWindow)
+        if let historyWindow = HistoryWindowController.shared.visibleWindowNumber {
+            excludedTransientWindows.insert(historyWindow)
         }
         if let toastNum = ToastHUD.shared.activeWindowNumber {
             excludedTransientWindows.insert(toastNum)

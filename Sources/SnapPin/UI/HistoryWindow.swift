@@ -25,8 +25,37 @@ enum HistorySearch {
     }
 }
 
+enum HistoryLayout: String {
+    case grid, list
+
+    var toggled: Self { self == .grid ? .list : .grid }
+
+    static let gridSpacing: CGFloat = 10
+
+    func columns(for width: CGFloat) -> Int {
+        self == .list ? 1 : max(1, Int((width + Self.gridSpacing) / (134 + Self.gridSpacing)))
+    }
+
+    func offset(for keyCode: UInt16, columns: Int) -> Int? {
+        switch keyCode {
+        case 123 where self == .grid: return -1
+        case 124 where self == .grid: return 1
+        case 125: return columns
+        case 126: return -columns
+        default: return nil
+        }
+    }
+}
+
 final class HistoryNavigation: ObservableObject {
     @Published private(set) var targetID: UUID?
+    var handleKey: ((NSEvent) -> Bool)?
+
+    static func steppedID(from id: UUID?, offset: Int, in items: [HistoryItem]) -> UUID? {
+        guard !items.isEmpty else { return nil }
+        let index = items.firstIndex { $0.id == id } ?? 0
+        return items[min(items.count - 1, max(0, index + offset))].id
+    }
 
     func select(_ id: UUID?, in items: [HistoryItem]) {
         guard let id, items.contains(where: { $0.id == id }) else { return }
@@ -59,26 +88,45 @@ final class HistoryWindowController {
 
     private init() {}
 
+    var visibleWindowNumber: Int? {
+        guard let window, window.isVisible, window.windowNumber > 0 else { return nil }
+        return window.windowNumber
+    }
+
+    func toggle() {
+        if let window, window.isVisible, window.isKeyWindow {
+            window.close()
+        } else {
+            show()
+        }
+    }
+
     func hideForCapture() { window?.orderOut(nil) }
 
     func show(selecting itemID: UUID? = nil) {
         navigation.select(itemID, in: HistoryManager.shared.items)
         if let existing = window {
-            existing.makeKeyAndOrderFront(nil)
+            if existing.isMiniaturized { existing.deminiaturize(nil) }
             NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let hosting = NSHostingController(rootView: HistoryExplorerView(navigation: navigation).tint(SnapPinTheme.accent))
         let win = EscapeWindow(contentViewController: hosting)
-        win.title = L10n.t("PeekatShot · Capture History", zh: "PeekatShot · 截图历史回溯")
+        win.title = L10n.t("PeekatShot · Screenshot History", zh: "PeekatShot · 截图历史")
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-        win.setContentSize(NSSize(width: 820, height: 540))
+        win.setContentSize(NSSize(width: 940, height: 560))
         win.minSize = NSSize(width: 640, height: 420)
         win.isReleasedWhenClosed = false
         SnapPinTheme.configureWindow(win)
         win.center()
         window = win
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak win, weak navigation] event in
+            guard let win, event.window === win, win.attachedSheet == nil,
+                  !(win.firstResponder is NSTextView), !event.isPlainEscape else { return event }
+            return navigation?.handleKey?(event) == true ? nil : event
+        }
 
         NSApp.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
@@ -92,12 +140,20 @@ private struct HistoryExplorerView: View {
     @State private var query = HistoryQuery()
     @State private var selectedIDs: Set<UUID> = []
     @State private var showClearConfirm = false
+    @AppStorage("PeekatShotHistoryLayout") private var layout: HistoryLayout = .grid
+    @State private var gridColumns = 1
+    @State private var activeID: UUID?
+    @State private var selectionAnchor: UUID?
+    @State private var expanded = false
+    @State private var zoom: CGFloat = 1
 
     private var filteredItems: [HistoryItem] {
         HistorySearch.matches(manager.items, query: query)
     }
 
     private var selectedItem: HistoryItem? {
+        if let activeID, selectedIDs.contains(activeID),
+           let item = filteredItems.first(where: { $0.id == activeID }) { return item }
         if let found = filteredItems.first(where: { selectedIDs.contains($0.id) }) {
             return found
         }
@@ -134,6 +190,24 @@ private struct HistoryExplorerView: View {
                     Label(L10n.t("Clear History", zh: "清空历史"), systemImage: "trash")
                 }
                 .disabled(manager.items.isEmpty)
+
+                Button {
+                    NSWorkspace.shared.open(manager.baseDirectory)
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .help(L10n.t("Open Folder", zh: "打开文件夹"))
+                .accessibilityLabel(L10n.t("Open Folder", zh: "打开文件夹"))
+
+                Button {
+                    scrollTarget = selectedItem?.id
+                    expanded = false
+                    layout = layout.toggled
+                } label: {
+                    Image(systemName: layout == .grid ? "list.bullet" : "square.grid.2x2")
+                }
+                .help(layout == .grid ? L10n.t("Switch to List", zh: "切换到列表") : L10n.t("Switch to Grid", zh: "切换到网格"))
+                .accessibilityLabel(layout == .grid ? L10n.t("Switch to List", zh: "切换到列表") : L10n.t("Switch to Grid", zh: "切换到网格"))
             }
             .padding(12)
 
@@ -156,33 +230,26 @@ private struct HistoryExplorerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
-                    // 左侧缩略图列表
-                    ScrollViewReader { proxy in
-                        List(filteredItems, selection: $selectedIDs) { item in
-                            HistoryRowView(item: item)
-                                .tag(item.id)
-                                .contentShape(Rectangle())
-                        }
-                        .listStyle(.inset)
-                        .onChange(of: scrollTarget, initial: true) {
-                            guard let id = scrollTarget else { return }
-                            proxy.scrollTo(id, anchor: .center)
-                            scrollTarget = nil
-                        }
+                    if !expanded {
+                        browser
+                            .frame(minWidth: 250, idealWidth: layout == .grid ? 440 : 280,
+                                   maxWidth: layout == .grid ? .infinity : 340)
                     }
-                    .frame(minWidth: 250, idealWidth: 280, maxWidth: 340)
-
-                    // 右侧高清预览与快捷动作
                     if let current = selectedItem {
-                        HistoryDetailPane(item: current)
+                        HistoryDetailPane(item: current, expanded: $expanded, zoom: $zoom)
                             .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
         }
+        .onAppear { navigation.handleKey = handleKey }
+        .onDisappear { navigation.handleKey = nil }
+        .onChange(of: selectedItem?.id) { zoom = 1 }
         .onChange(of: navigation.targetID, initial: true) {
             guard navigation.targetID != nil else { return }
             scrollTarget = navigation.applyPendingSelection(query: &query, selectedIDs: &selectedIDs)
+            activeID = scrollTarget
+            selectionAnchor = scrollTarget
         }
         .confirmationDialog(L10n.t("Clear capture history?", zh: "确定清空截图历史吗？"), isPresented: $showClearConfirm, titleVisibility: .visible) {
             Button(L10n.t("Clear Non-Favorites (Keep Favorites)", zh: "清空未收藏（保留收藏）"), role: .destructive) {
@@ -201,6 +268,124 @@ private struct HistoryExplorerView: View {
             Text(L10n.t("This affects all history, including hidden results. Deleted captures cannot be recovered.",
                         zh: "清空范围包括筛选隐藏的截图，删除后无法恢复。"))
         }
+    }
+
+    private var browser: some View {
+        ScrollViewReader { proxy in
+            Group {
+                if layout == .list {
+                    List(filteredItems, selection: $selectedIDs) { item in
+                        HistoryRowView(item: item)
+                            .id(item.id)
+                            .tag(item.id)
+                            .contentShape(Rectangle())
+                    }
+                    .listStyle(.inset)
+                } else {
+                    GeometryReader { geometry in
+                        let columns = layout.columns(for: max(0, geometry.size.width - 28))
+                        let currentID = selectedItem?.id
+                        ScrollView {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: HistoryLayout.gridSpacing),
+                                                        count: columns), spacing: HistoryLayout.gridSpacing) {
+                                ForEach(filteredItems) { item in
+                                    SwiftUI.Button { selectGridItem(item) } label: {
+                                        card(item, selected: selectedIDs.contains(item.id) || currentID == item.id)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .id(item.id)
+                                    .accessibilityAddTraits(selectedIDs.contains(item.id) ? .isSelected : [])
+                                }
+                            }
+                            .padding(14)
+                        }
+                        .onChange(of: columns, initial: true) { gridColumns = columns }
+                    }
+                }
+            }
+            .onChange(of: scrollTarget, initial: true) {
+                guard let id = scrollTarget else { return }
+                proxy.scrollTo(id, anchor: .center)
+                scrollTarget = nil
+            }
+        }
+    }
+
+    private func selectGridItem(_ item: HistoryItem) {
+        let flags = NSEvent.modifierFlags
+        let items = filteredItems
+        if flags.contains(.shift),
+           let start = items.firstIndex(where: { $0.id == (selectionAnchor ?? selectedItem?.id) }),
+           let end = items.firstIndex(where: { $0.id == item.id }) {
+            selectedIDs.formUnion(items[min(start, end)...max(start, end)].map(\.id))
+        } else {
+            selectionAnchor = item.id
+            if flags.contains(.command) {
+                if selectedIDs.remove(item.id) == nil { selectedIDs.insert(item.id) }
+            } else {
+                selectedIDs = [item.id]
+            }
+        }
+        activeID = item.id
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard !showClearConfirm, let item = selectedItem else { return false }
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if flags == .command, event.keyCode == 8 {
+            HistoryDetailPane.copyImage(item)
+            return true
+        }
+        guard flags.isEmpty else { return false }
+        switch event.keyCode {
+        case 36, 76:
+            if !event.isARepeat { HistoryDetailPane.pinImage(item) }
+        case 49:
+            if !event.isARepeat {
+                expanded.toggle()
+                zoom = 1
+            }
+        default:
+            guard let offset = layout.offset(for: event.keyCode, columns: layout == .grid ? gridColumns : 1),
+                  let id = HistoryNavigation.steppedID(from: item.id, offset: offset, in: filteredItems) else { return false }
+            selectedIDs = [id]
+            selectionAnchor = id
+            activeID = id
+            scrollTarget = id
+        }
+        return true
+    }
+
+    private func card(_ item: HistoryItem, selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.05))
+                if let thumbnail = manager.loadThumbnail(for: item, maxPixelSize: 400) {
+                    Image(nsImage: thumbnail).resizable().scaledToFit().padding(4)
+                } else {
+                    Image(systemName: "photo").foregroundStyle(.secondary)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if item.isFavorite {
+                    Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow)
+                        .padding(4).background(.black.opacity(0.6), in: Circle())
+                }
+            }
+            .frame(height: 80)
+            .clipped()
+            Text(item.createdAt, format: .dateTime.month().day().hour().minute().second())
+                .font(.caption.monospacedDigit()).lineLimit(1)
+            Text("\(item.pixelWidth) × \(item.pixelHeight)")
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            HistoryAppBadge(item: item)
+        }
+        .padding(7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08),
+                                                               lineWidth: selected ? 1.5 : 1))
+        .contentShape(Rectangle())
     }
 
     private var filterBar: some View {
@@ -347,27 +532,55 @@ private struct HistoryRowView: View {
 private struct HistoryDetailPane: View {
     let item: HistoryItem
 
+    @Binding var expanded: Bool
+    @Binding var zoom: CGFloat
+
+    static func pinImage(_ item: HistoryItem) {
+        guard let cg = HistoryManager.shared.loadCGImage(for: item) else { return }
+        PinManager.shared.pin(cgImage: cg, historyItemID: item.id)
+        SoundFeedback.play(.pin)
+    }
+
+    static func copyImage(_ item: HistoryItem) {
+        guard let cg = HistoryManager.shared.loadCGImage(for: item) else { return }
+        CaptureCoordinator.copyImageToPasteboard(cg)
+        SoundFeedback.play(.copy)
+        ToastHUD.shared.show(L10n.t("Copied to Clipboard", zh: "已复制到剪贴板"))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 HistoryAppBadge(item: item)
+                Text("\(item.pixelWidth) × \(item.pixelHeight)").font(.caption.monospacedDigit())
                 Spacer()
+                Button { zoom = max(1, zoom - 0.25) } label: {
+                    Image(systemName: "minus.magnifyingglass")
+                }
+                .help(L10n.t("Zoom Out", zh: "缩小"))
+                .disabled(zoom <= 1)
+                Button { zoom = 1 } label: {
+                    Text(zoom == 1 ? L10n.t("Fit", zh: "适应") : Double(zoom).formatted(.percent))
+                        .font(.caption.monospacedDigit())
+                }.help(L10n.t("Fit to Window", zh: "适应窗口"))
+                Button { zoom = min(4, zoom + 0.25) } label: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .help(L10n.t("Zoom In", zh: "放大"))
+                .disabled(zoom >= 4)
+                Button {
+                    expanded.toggle()
+                    zoom = 1
+                } label: {
+                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .help(expanded ? L10n.t("Show Browser", zh: "返回浏览") : L10n.t("Expand Preview", zh: "展开预览"))
                 HistoryFavoriteButton(item: item, history: .shared)
             }
+            .buttonStyle(.borderless)
             .padding(.horizontal, 14)
             .padding(.vertical, 5)
-            // 预览区
-            ZStack {
-                Color.black.opacity(0.06)
-                if let img = HistoryManager.shared.loadNSImage(for: item) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(18)
-                        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HistoryImagePreview(item: item, history: .shared, zoom: zoom)
 
             if let ocr = item.ocrText, !ocr.isEmpty {
                 Divider()
@@ -409,23 +622,12 @@ private struct HistoryDetailPane: View {
             }.padding(.horizontal, 14).padding(.top, 8)
             ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                Button {
-                    if let cg = HistoryManager.shared.loadCGImage(for: item) {
-                        PinManager.shared.pin(cgImage: cg, historyItemID: item.id)
-                        SoundFeedback.play(.pin)
-                    }
-                } label: {
+                Button { Self.pinImage(item) } label: {
                     Label(L10n.t("Pin Again", zh: "重新贴图"), systemImage: "pin.fill")
                 }
                 .buttonStyle(.borderedProminent)
 
-                Button {
-                    if let cg = HistoryManager.shared.loadCGImage(for: item) {
-                        CaptureCoordinator.copyImageToPasteboard(cg)
-                        SoundFeedback.play(.copy)
-                        ToastHUD.shared.show(L10n.t("Copied to Clipboard", zh: "已复制到剪贴板"))
-                    }
-                } label: {
+                Button { Self.copyImage(item) } label: {
                     Label(L10n.t("Copy Image", zh: "复制图片"), systemImage: "doc.on.doc")
                 }
 
@@ -482,5 +684,35 @@ private struct HistoryDetailPane: View {
             .padding(.vertical, 10)
             }
         }
+    }
+}
+
+@MainActor
+private struct HistoryImagePreview: View {
+    let item: HistoryItem
+    let history: HistoryManager
+    let zoom: CGFloat
+    @State private var image: NSImage?
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let image, image.size.width > 0, image.size.height > 0 {
+                let fit = min(max(1, geometry.size.width - 32) / image.size.width,
+                              max(1, geometry.size.height - 32) / image.size.height)
+                ScrollView([.horizontal, .vertical]) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .frame(width: image.size.width * fit * zoom, height: image.size.height * fit * zoom)
+                        .padding(16)
+                        .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+                        .accessibilityLabel(L10n.t("Capture Preview", zh: "截图预览"))
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
+                ContentUnavailableView(L10n.t("Image unavailable", zh: "图片不可预览"), systemImage: "photo.badge.exclamationmark")
+            }
+        }
+        .background(Color.primary.opacity(0.045))
+        .onChange(of: item.id, initial: true) { image = history.loadNSImage(for: item) }
     }
 }

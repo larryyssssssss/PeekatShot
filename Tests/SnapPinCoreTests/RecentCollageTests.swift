@@ -35,35 +35,4 @@ final class RecentCollageTests: XCTestCase {
         let data2 = try XCTUnwrap(white.dataProvider?.data)
         XCTAssertEqual(CFDataGetBytePtr(data2)[7], 255)
     }
-
-    func testRecentGridKeepsRowsAndKeyboardSelectionInStep() {
-        XCTAssertEqual(RecentSelection.columns(for: 300), 2)
-        XCTAssertEqual(RecentSelection.columns(for: 520), 3)
-        XCTAssertEqual(RecentSelection.columns(for: 780), 5)
-
-        let records = (0..<7).map { index in
-            HistoryItem(id: UUID(), createdAt: Date(), pixelWidth: 640, pixelHeight: 480,
-                        imageFileName: "demo.png", source: .screenshot, ocrText: "Photo \(index)")
-        }
-        var state = RecentSelection(id: records[1].id)
-        state.step(RecentSelection.columns(for: 520), in: records)
-        XCTAssertEqual(state.current(records), records[4])
-        state.step(-RecentSelection.columns(for: 520), in: records)
-        XCTAssertEqual(state.current(records), records[1])
-    }
-
-    func testRecentSelectionDeletionSearchAndKeyboard() {
-        let records = ["One", "Two", "Three"].map {
-            HistoryItem(id: UUID(), createdAt: Date(), pixelWidth: 1, pixelHeight: 1, imageFileName: "test.png", source: .screenshot, ocrText: $0)
-        }
-        var state = RecentSelection()
-        state.step(1, in: records)
-        XCTAssertEqual(state.current(records), records[1])
-        XCTAssertEqual(state.current([records[0], records[2]]), records[0])
-        state.query = "  THREE "
-        XCTAssertEqual(state.matches(records), [records[2]])
-        state.step(-1, in: [])
-        XCTAssertNil(state.current([]))
-        XCTAssertEqual(Set(HotKeyAction.allCases.map(\.numericID)).count, HotKeyAction.allCases.count)
-    }
 }

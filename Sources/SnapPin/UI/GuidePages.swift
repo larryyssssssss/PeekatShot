@@ -32,7 +32,7 @@
     static let groups = [
       ("开始使用", ["menu", "more", "intro", "update"]),
       ("截图与标注", ["capture", "region", "size", "rules", "quick", "scroll", "record"]),
-      ("桌面与整理", ["pin", "edit", "recent", "history", "collage", "beauty", "export"]),
+      ("桌面与整理", ["pin", "edit", "history", "collage", "beauty", "export"]),
       ("识别与阅读", ["ocr", "table", "translate", "qr", "ai"]),
       (
         "偏好设置",
@@ -81,10 +81,10 @@
       notice()
     }
     static func favorite() {
-      hit(host.model.page == "recent" ? "recent.11" : "history.14")
+      hit("history.14")
     }
     static func shortcut(_ action: HotKeyAction) {
-      hit(host.model.page == "intro" ? "intro.6" : "keys." + String(action.numericID - 1))
+      hit(host.model.page == "intro" ? "intro.6" : "keys." + String(HotKeyAction.allCases.firstIndex(of: action)!))
     }
     static func rule(_ category: SensitiveCategory) {
       hit("rules." + String(2 + (SensitiveCategory.allCases.firstIndex(of: category) ?? 0)))
@@ -234,15 +234,9 @@
       NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
         guard let self, event.window === self.window else { return event }
         if self.player.playing { self.player.stop() }
-        if self.model.page == "recent", !event.isPlainEscape {
-          let editor = self.window.firstResponder as? NSTextView
-          if editor?.hasMarkedText() == true { return event }
-          if RecentHistoryController.shared.handle(
-            event, editingField: editor?.isFieldEditor == true)
-          {
-            return nil
-          }
-        }
+        if self.model.page == "history", !event.isPlainEscape,
+          !(self.window.firstResponder is NSTextView),
+          self.historyNavigation.handleKey?(event) == true { return nil }
         return event
       }
     }
@@ -251,8 +245,6 @@
         canvas.handleEscapeKey()
       } else if let editor = hosted as? PinAnnotationEditorView {
         if !editor.cancelTransientInteraction() { exitPage() }
-      } else if model.page == "recent", RecentHistoryController.shared.collapsePreview() {
-        return
       } else if let pinned {
         pinned.handleEscape()
       } else {
@@ -363,7 +355,6 @@
       sceneTimer?.invalidate()
       sceneTimer = nil
       RegionRecorderController.shared.timer?.invalidate()
-      DelayedCaptureHUD.shared.cancel()
       if playback || (id != "menu" && id != "more"), let pin = pinned {
         if let panel = pin.window { window.removeChildWindow(panel) }
         pinned = nil
@@ -410,11 +401,7 @@
                 Book.back()
               }
             }, onCancel: { Book.back() }), 480, 456)
-      case "history": mount(HistoryExplorerView(navigation: historyNavigation), 820, 540)
-      case "recent":
-        mount(
-          RecentBrowser(controller: RecentHistoryController.shared, history: HistoryManager.shared),
-          900, 580)
+      case "history": mount(HistoryExplorerView(navigation: historyNavigation), 940, 560)
       case "export":
         let settings = AppSettings.shared
         let accessory = ImageExportAccessory(
@@ -739,29 +726,22 @@
         )
         panel.setFrameOrigin(CGPoint(x: anchor.x - panel.frame.width / 2, y: anchor.y))
       }
-      model.note = "点击中央图标展开原生菜单。延时截屏只返回手册内的示例画布。"
+      model.note = "点击中央图标展开原生菜单。"
     }
     @objc func menuAction(_ sender: NSMenuItem) {
       guard let sel = sender.representedObject as? String else { return }
       let mappings: [String: (String, String)] = [
         "actionStartCapture": ("menu.0", "region"), "actionPinClipboard": ("menu.1", "pin"),
-        "actionShowHistory": ("menu.10", "history"),
-        "recent": ("menu.5", "recent"), "actionOpenScreenshotsFolder": ("menu.6", ""),
-        "actionShowAIChatHistory": ("more.5", "ai"), "actionShowSettings": ("menu.8", "general"),
-        "actionQuit": ("menu.9", ""), "editImage": ("more.2", "edit"),
-        "editClipboard": ("more.3", "edit"),
-        "collage": ("more.4", "collage"), "actionShowOnboarding": ("more.8", "intro"),
-        "actionCheckForUpdates": ("more.9", "update"),
+        "actionShowHistory": ("menu.5", "history"),
+        "actionShowAIChatHistory": ("more.1", "ai"), "actionShowSettings": ("menu.7", "general"),
+        "actionQuit": ("menu.8", ""), "collage": ("more.0", "collage"),
+        "actionShowOnboarding": ("more.4", "intro"), "actionCheckForUpdates": ("more.5", "update"),
       ]
       if let (key, dest) = mappings[sel] {
         Book.hit(key)
         if !dest.isEmpty { Book.open(dest) } else { Book.notice() }
-      } else if sel.hasPrefix("actionDelayCapture") {
-        let duration = sel.hasSuffix("3") ? 3 : 5
-        Book.hit(duration == 3 ? "more.0" : "more.1")
-        DelayedCaptureHUD.shared.startCountdown(seconds: duration) { Book.open("region") }
       } else if sel == "actionRestoreClosedPin", let snapshot = closedDemoPins.pop() {
-        Book.hit("menu.11")
+        Book.hit("menu.9")
         Book.open("pin", snapshot.cgImage)
       } else if sel == "actionToggleAllPins" {
         pinned?.setPinVisible(pinned?.window?.isVisible != true)
@@ -778,12 +758,12 @@
       } else if sel == "togglePrivacy" {
         CapturePrivacy.enabled.toggle()
         showMenu(model.page)
-        Book.hit("more.7")
+        Book.hit("more.3")
         model.note = CapturePrivacy.enabled ? "已开启演示无痕模式" : "已关闭演示无痕模式"
       } else if sel == "actionToggleDesktopIcons" {
         Book.desktopHidden.toggle()
         showMenu(model.page)
-        Book.hit("more.6")
+        Book.hit("more.2")
         Book.notice()
       } else {
         Book.notice()
@@ -873,6 +853,26 @@
           vm.replaceAllMatches()
           precondition(vm.text == "湖畔、湖畔")
         }
+        if id == "menu" || id == "more" {
+          let menu = (self.hosted as? NSPopUpButton)?.menu
+          let actions = menu?.items.compactMap { $0.representedObject as? String } ?? []
+          if id == "menu" {
+            precondition(actions.filter { $0 == "actionShowHistory" }.count == 1)
+            precondition(!actions.contains("recent") && !actions.contains("actionOpenScreenshotsFolder"))
+          } else {
+            precondition(actions.contains("collage") && actions.contains("togglePrivacy"))
+            precondition(!actions.contains("editImage") && !actions.contains("editClipboard"))
+            precondition(menu?.items.allSatisfy { $0.submenu == nil } == true)
+          }
+        }
+        if id == "history" {
+          let rightArrow = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: self.window.windowNumber, context: nil, characters: "\u{F703}",
+            charactersIgnoringModifiers: "\u{F703}", isARepeat: false, keyCode: 124)!
+          precondition(self.historyNavigation.handleKey?(rightArrow) == true)
+          precondition(self.model.focusKey == "history.19")
+        }
         if id == "update" {
           precondition(self.recordAlert?.buttons.count == 2)
           self.selectControl(id, 2)
@@ -881,18 +881,6 @@
         }
         let backPage = id == "menu" ? "more" : "menu"
         self.previousPages = [backPage]
-        if id == "recent" {
-          let space = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: self.window.windowNumber, context: nil, characters: " ",
-            charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!
-          RecentHistoryController.shared.isExpanded = false
-          precondition(RecentHistoryController.shared.handle(space, editingField: false))
-          precondition(
-            RecentHistoryController.shared.isExpanded && self.model.focusKey == "recent.1")
-          self.sendEscape()
-          precondition(!RecentHistoryController.shared.isExpanded && self.model.page == id)
-        }
         if id == "size" {
           self.sendEscape()
           precondition(self.model.page == id, "Escape should cancel the size editor first")

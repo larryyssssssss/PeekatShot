@@ -168,29 +168,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         menu.addItem(.separator())
 
-        // 3. 高频记录与文件夹
         let historyCount = HistoryManager.shared.items.count
-        let recentTitle = historyCount > 0
-            ? L10n.t("Recent Captures (\(historyCount))…", zh: "最近截图（\(historyCount)）…")
-            : L10n.t("Recent Captures…", zh: "最近截图…")
+        let historyTitle = historyCount > 0
+            ? L10n.t("Screenshot History (\(historyCount))…", zh: "截图历史（\(historyCount)）…")
+            : L10n.t("Screenshot History…", zh: "截图历史…")
         menu.addItem(makeMenuItem(
-            title: recentTitle,
+            title: historyTitle,
             shortcutHint: hotKeys[.recentHistory]?.displayString,
             symbol: "clock.arrow.circlepath",
-            action: #selector(recent)
-        ))
-        menu.addItem(makeMenuItem(
-            title: L10n.t("Screenshot History…", zh: "截图历史管理…"),
-            shortcutHint: nil,
-            symbol: "photo.stack",
             action: #selector(actionShowHistory)
-        ))
-
-        menu.addItem(makeMenuItem(
-            title: L10n.t("Open Screenshots Folder", zh: "打开截图文件夹"),
-            shortcutHint: nil,
-            symbol: "folder",
-            action: #selector(actionOpenScreenshotsFolder)
         ))
 
         let aiCount = AIChatSessionStore.shared.sessions.count
@@ -205,19 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         // 低频实用工具收纳进「更多工具」二级菜单
         let toolsMenu = NSMenu()
-        let delayMenu = NSMenu()
-        delayMenu.addItem(makeMenuItem(title: L10n.t("Capture in 3s", zh: "3 秒后截屏"), shortcutHint: nil, symbol: "timer", action: #selector(actionDelayCapture3)))
-        delayMenu.addItem(makeMenuItem(title: L10n.t("Capture in 5s", zh: "5 秒后截屏"), shortcutHint: nil, symbol: "timer", action: #selector(actionDelayCapture5)))
-        let delayItem = NSMenuItem(title: L10n.t("Delayed Capture", zh: "延时截屏"), action: nil, keyEquivalent: "")
-        if let img = NSImage(systemSymbolName: "timer", accessibilityDescription: "Delayed Capture") {
-            img.isTemplate = true
-            delayItem.image = img
-        }
-        delayItem.submenu = delayMenu
-        toolsMenu.addItem(delayItem)
-
-        toolsMenu.addItem(makeMenuItem(title: L10n.t("Edit Image…", zh: "打开图片编辑…"), shortcutHint: nil, symbol: "photo", action: #selector(editImage)))
-        toolsMenu.addItem(makeMenuItem(title: L10n.t("Edit Clipboard Image", zh: "编辑剪贴板图片"), shortcutHint: nil, symbol: "doc.on.clipboard", action: #selector(editClipboard)))
         toolsMenu.addItem(makeMenuItem(title: L10n.t("Combine Images & Collage…", zh: "连续截图与拼图…"), shortcutHint: nil, symbol: "rectangle.split.2x1", action: #selector(collage)))
         if aiCount == 0 {
             toolsMenu.addItem(makeMenuItem(title: L10n.t("AI Vision Sessions…", zh: "AI 识图会话…"), shortcutHint: nil, symbol: "sparkles", action: #selector(actionShowAIChatHistory)))
@@ -286,13 +259,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             switch action {
             case .capture:       self.actionStartCapture()
             case .ocrCapture:    CaptureCoordinator.shared.startCapture(mode: .directOCR)
-            case .manageHistory: self.actionShowHistory()
             case .restoreClosedPin:
                 if !PinManager.shared.restoreLastClosedPin() {
                     ToastHUD.shared.show(L10n.t("No recently closed pin to restore", zh: "暂无可恢复的已关闭贴图"))
                 }
             case .pinClipboard:  self.actionPinClipboard()
-            case .recentHistory: RecentHistoryController.shared.toggle()
+            case .recentHistory: self.actionShowHistory()
             case .toggleAllPins: self.actionToggleAllPins()
             }
         }
@@ -311,28 +283,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         )
     }
     @objc private func toggleProjects() { EditableCapture.enabled.toggle() }
-    @objc private func recent() { RecentHistoryController.shared.toggle() }
     @objc private func collage() { CollageController.shared.show() }
-    @objc private func editImage() { ProjectEditor.choose() }
-    @objc private func editClipboard() { ProjectEditor.clipboard() }
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.isFileURL { ProjectEditor.open(url: url) }
     }
 
     @objc private func actionStartCapture() {
         CaptureCoordinator.shared.startCapture()
-    }
-
-    @objc private func actionDelayCapture3() {
-        DelayedCaptureHUD.shared.startCountdown(seconds: 3) {
-            CaptureCoordinator.shared.startCapture()
-        }
-    }
-
-    @objc private func actionDelayCapture5() {
-        DelayedCaptureHUD.shared.startCountdown(seconds: 5) {
-            CaptureCoordinator.shared.startCapture()
-        }
     }
 
     @objc private func actionPinClipboard() {
@@ -364,11 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func actionShowHistory() {
-        HistoryWindowController.shared.show()
-    }
-
-    @objc private func actionOpenScreenshotsFolder() {
-        NSWorkspace.shared.open(HistoryManager.shared.baseDirectory)
+        HistoryWindowController.shared.toggle()
     }
 
     @objc private func actionToggleDesktopIcons() {

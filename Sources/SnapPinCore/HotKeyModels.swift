@@ -6,7 +6,6 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
     case pinClipboard
     case toggleAllPins
     case recentHistory
-    case manageHistory
     case restoreClosedPin
     case ocrCapture
 
@@ -17,8 +16,7 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .capture:       return L10n.t("Start Capture", zh: "开始截屏")
         case .pinClipboard:  return L10n.t("Pin from Clipboard", zh: "剪贴板贴图")
         case .toggleAllPins: return L10n.t("Show or Hide All Pins", zh: "显示/隐藏全部贴图")
-        case .recentHistory: return L10n.t("Recent captures", zh: "最近截图")
-        case .manageHistory: return L10n.t("Screenshot History", zh: "截图历史管理")
+        case .recentHistory: return L10n.t("Screenshot History", zh: "截图历史")
         case .restoreClosedPin: return L10n.t("Restore Closed Pin", zh: "恢复刚关闭的贴图")
         case .ocrCapture: return L10n.t("Capture & OCR", zh: "截屏并直接识字")
         }
@@ -29,8 +27,7 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .capture:       return L10n.t("Select a window or region, then annotate, sample colors, recognize text, translate, scroll, or record", zh: "冻结屏幕、智能对焦锁定窗口/控件、取色、标注、OCR/翻译、滚动长截图或录屏")
         case .pinClipboard:  return L10n.t("Pin a clipboard image, text note, or color above other windows", zh: "将剪贴板中的图片、文本或色值直接贴在屏幕最前")
         case .toggleAllPins: return L10n.t("Hide or restore all pinned windows", zh: "一键隐藏或恢复所有已置顶的贴图浮窗")
-        case .recentHistory: return L10n.t("Browse, pin or copy recent captures", zh: "浏览、贴回或复制最近截图")
-        case .manageHistory: return L10n.t("Open full screenshot history with search, favorites, and batch collage", zh: "打开完整截图历史，支持全文搜索、收藏筛选、继续编辑与多选拼图")
+        case .recentHistory: return L10n.t("Toggle screenshot history with full-text search, favorite filters, editing, and batch collage", zh: "打开或收起截图历史，支持全文搜索、收藏筛选、继续编辑与多选拼图")
         case .restoreClosedPin: return L10n.t("Restore the most recently closed pinned image at its previous position", zh: "在原位置恢复最近一次关闭的桌面贴图")
         case .ocrCapture: return L10n.t("Start capture and immediately run offline OCR after selecting a region", zh: "框选区域后直接执行离线 OCR 识别文字")
         }
@@ -42,7 +39,6 @@ public enum HotKeyAction: String, CaseIterable, Codable, Identifiable, Sendable 
         case .pinClipboard:  return 2
         case .toggleAllPins: return 3
         case .recentHistory: return 4
-        case .manageHistory: return 5
         case .restoreClosedPin: return 6
         case .ocrCapture: return 7
         }

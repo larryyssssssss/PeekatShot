@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id),
   say = (s) => ($("message").textContent = s);
 const groups = {
   截屏与标注: "capture region size rules scroll record",
-  桌面与编辑: "menu more quick pin edit recent history collage beauty export",
+  桌面与编辑: "menu more quick pin edit history collage beauty export",
   识别与对话: "ocr table translate ai",
   引导与偏好设置:
     "intro general keys prefs pinprefs access providers translation chat",
@@ -13,7 +13,6 @@ let id = "capture",
   trail = [],
   state = { keys0: defaultCaptureShortcut, general12: "开启" },
   timer,
-  countdown = false,
   cancelDrawing,
   marks = [],
   redo = [],
@@ -116,7 +115,6 @@ function go(k, i = 0, back = false) {
   if (!back && k !== id && !$("window").hidden) trail.push([id, index]);
   document.onkeydown = null;
   clearInterval(timer);
-  countdown = false;
   cancelDrawing = null;
   moreMosaicOpen = false;
   $("window").hidden = false;
@@ -154,7 +152,6 @@ function leavePage() {
     go(previous[0], previous[1], true);
   } else {
     clearInterval(timer);
-    countdown = false;
     document.onkeydown = null;
     $("window").hidden = true;
     say("已退出示例 · 从左侧功能目录选择页面");
@@ -167,18 +164,12 @@ document.addEventListener("keydown", (event) => {
       $("modal").open || document.onkeydown) return;
   event.preventDefault();
   if (event.repeat || $("window").hidden) return;
-  if (countdown) {
-    clearInterval(timer);
-    countdown = false;
-    say("已取消延时截屏");
-  } else if (moreMosaicOpen) {
+  if (moreMosaicOpen) {
     moreMosaicOpen = false;
     options();
     document.querySelector("#options [aria-expanded]")?.focus();
   } else if (cancelDrawing?.()) {
     say("已取消本次绘制");
-  } else if (id === "recent" && recentExpanded) {
-    act(0);
   } else if (id === "pin" && $("pin-text-demo")?.querySelector("select")) {
     pinTextDemo();
     $("pin-text-demo").querySelector("button").focus();
@@ -227,7 +218,10 @@ $("timeline").onclick = () => {
       Object.entries(changes)
         .map(([key, r]) => {
           let [k, a] = key.split("/");
-          return `<button onclick="$('modal').close();go('${k}',${pages[k].actions.findIndex((x) => x[0] === a)})">${pages[k].name} / ${a}<br>${changesHTML(r)}</button>`;
+          const action = pages[k]?.actions.findIndex((x) => x[0] === a) ?? -1;
+          const title = (pages[k]?.name ?? (k === "recent" ? "最近截图速览" : k)) + " / " + a;
+          if (action < 0) return `<section><b>${title}</b>${changesHTML(r)}</section>`;
+          return `<button onclick="$('modal').close();go('${k}',${action})">${title}<br>${changesHTML(r)}</button>`;
         })
         .join("") +
       "</div>",
@@ -593,14 +587,9 @@ function drawing() {
   };
   el.onpointercancel = cancelDrawing;
 }
-const recentExamples = [
-  ["行程标注", "annotate"], ["窗口选区", "region"], ["路线识字", "ocr"],
-  ["桌面参考图", "pin"], ["合成预览", "collage"], ["整理后的截图", "beauty"],
-  ["图文翻译", "translate"],
-];
-let recentQuery = "", recentIndex = 0, recentExpanded = false, recentZoom = 1;
-const demoFilters = {recent: {}, history: {}};
-const demoStars = {recent: new Set([0]), history: new Set([0])};
+let historyGrid = true, historyExpanded = false, historyZoom = 1;
+const demoFilters = {history: {}};
+const demoStars = {history: new Set([0])};
 const demoApps = ["全部应用", "旅行笔记", "湖畔日历"];
 const demoDates = ["全部", "今天", "近 7 天", "近 30 天"];
 const demoApp = i => demoApps[1 + i % 2];
@@ -617,41 +606,6 @@ function showFilterState() {
   $("filter-state").textContent = [demoDates[f.dateFilter || 0], demoApps[f.appFilter || 0],
     f.favoritesOnly ? "仅看收藏" : "全部截图"].join(" · ");
 }
-function showRecent() {
-  showFilterState();
-  const matches = recentExamples.map(([name, asset], i) => ({name, asset, i}))
-    .filter(({name, i}) => matchesDemo(i, name, recentQuery));
-  const current = matches.find(({i}) => i === recentIndex) ?? matches[0];
-  recentIndex = current?.i ?? -1;
-  if (!current) {
-    html("recent-content", "<p>暂无匹配的截图</p>");
-    return;
-  }
-  const cards = matches.map(({name, asset, i}) =>
-    `<button aria-pressed="${current.i === i}" class="${current.i === i ? "active" : ""}" onclick="selectRecent(${i})"
-      style="display:grid;gap:5px;text-align:left;padding:5px;min-width:0"><img alt="" src="images/${asset}.webp"
-      style="width:100%;height:66px;object-fit:contain">${demoStars.recent.has(i) ? "★ " : ""}${name} · ${demoApp(i)}</button>`).join("");
-  html("recent-content", `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:start">
-    ${recentExpanded ? "" : `<div aria-label="截图网格" style="flex:1 1 220px;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(86px,1fr))">${cards}</div>`}
-    <section style="flex:1 1 230px;min-width:0;border-radius:8px;padding:8px;background:#16222a12">
-      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px">
-        <button onclick="act(1)">${recentExpanded ? "返回网格" : "展开预览"}</button>
-        <button aria-label="放大预览" onclick="act(2)">＋</button>
-        <button onclick="recentZoom=1;showRecent()">适应窗口</button>
-      </div>
-      <div style="max-height:380px;overflow:auto"><img alt="${current.name}预览" src="images/${current.asset}.webp"
-        style="width:${recentZoom * 100}%;max-width:none;display:block;border-radius:4px"></div>
-    </section></div>`);
-}
-function selectRecent(i) {
-  recentIndex = i;
-  recentZoom = 1;
-  index = 0;
-  showRecent();
-  explain("recent", 0);
-  say("正在预览：" + recentExamples[i][0]);
-}
-
 function scene() {
   let art =
       '<canvas width="900" height="450" id="art" aria-label="湖区行程示例图"></canvas>',
@@ -694,11 +648,10 @@ function scene() {
       "</h2>第 " +
       (step + 1) +
       " 步 / 共 4 步";
-  if (id === "recent")
-    s = '<input type="search" id="recent-query" aria-label="搜索 OCR" placeholder="搜索示例截图" style="margin-bottom:10px"><div id="recent-content"></div>';
   if (id === "history")
-    s =
-      '<input id="history-query" type=search placeholder="搜索示例历史" oninput="filterHistory()"><div id="results"></div>';
+    s = '<input id="history-query" type="search" aria-label="搜索历史" placeholder="搜索示例历史" oninput="filterHistory()">' +
+      ' <button title="打开文件夹" onclick="say(&quot;已模拟打开截图目录&quot;)">打开文件夹</button>' +
+      ' <button id="history-layout" onclick="historyGrid=!historyGrid;historyExpanded=false;filterHistory()"></button><div id="results"></div>';
   if (id === "rules")
     s = '<input placeholder="自定义词，以逗号分隔" aria-label="自定义词">';
   if (id === "collage") s = '<div id="tiles"></div>';
@@ -709,21 +662,12 @@ function scene() {
       '<div id="frame" style="position:relative">' +
       s +
       '<b id="water" style="position:absolute;pointer-events:none"></b></div><input id="signature" placeholder="水印文字" oninput="decorate()">';
-  if (id === "recent" || id === "history") s = '<p id="filter-state"></p>' + s;
+  if (id === "history") s = '<p id="filter-state"></p>' + s;
   html("scene", s);
   paint();
   if (["capture", "edit", "region"].includes(id)) drawing();
   else if ($("art")) $("art").style.cursor = "default";
   if (id === "history") filterHistory();
-  if (id === "recent") {
-    $("recent-query").value = recentQuery;
-    $("recent-query").oninput = (event) => {
-      recentQuery = event.target.value;
-      recentZoom = 1;
-      showRecent();
-    };
-    showRecent();
-  }
   if (id === "table") table("表格预览");
   if (id === "size")
     for (let key of ["w", "h"]) $(key).oninput = () => ratio(key);
@@ -797,17 +741,76 @@ function ratio(key) {
     );
   }
 }
+const historyExamples = [
+  ["Lake District · 900×450", "annotate"],
+  ["Forest trail · 720×360", "region"],
+];
+function historyRows() {
+  return historyExamples.map(([name, asset], i) => ({name, asset, i}))
+    .filter(({name, i}) => matchesDemo(i, name, $("history-query").value) && !state["removed" + i]);
+}
+function selectHistory(i, event) {
+  if (event?.shiftKey && picked >= 0) {
+    for (const row of historyRows())
+      if (row.i >= Math.min(i, picked) && row.i <= Math.max(i, picked)) state["sel" + row.i] = true;
+  } else if (event?.metaKey) {
+    state["sel" + i] = !state["sel" + i];
+  } else {
+    for (const row of historyRows()) state["sel" + row.i] = row.i === i;
+  }
+  picked = i;
+  historyZoom = 1;
+  filterHistory();
+}
 function filterHistory() {
   showFilterState();
-  const q = $("history-query").value;
-  const rows = ["Lake District · 900×450", "Forest trail · 720×360"]
-    .map((name, i) => ({name, i}))
-    .filter(({name, i}) => matchesDemo(i, name, q) && !state["removed" + i]);
+  $("history-layout").textContent = historyGrid ? "切换到列表" : "切换到网格";
+  const rows = historyRows();
   if (!rows.some(row => row.i === picked)) picked = rows[0]?.i ?? -1;
-  html("results", rows.map(({name, i}) =>
-    `<button class="${state["sel" + i] || picked === i ? "active" : ""}" onclick="state.sel${i}=!state.sel${i};picked=${i};filterHistory()">${demoStars.history.has(i) ? "★ " : ""}${name} · ${demoApp(i)}</button>`
-  ).join("") || "没有匹配的历史记录");
+  const current = rows.find(row => row.i === picked);
+  if (!current) {
+    html("results", "<p>没有匹配的历史记录</p>");
+    return;
+  }
+  const cards = rows.map(({name, asset, i}) =>
+    `<button aria-pressed="${picked === i || !!state["sel" + i]}" class="${state["sel" + i] || picked === i ? "active" : ""}" onclick="selectHistory(${i},event)" style="min-width:0"><img alt="" src="images/${asset}.webp" style="width:${historyGrid ? "100%" : "50px"};height:${historyGrid ? "66px" : "32px"};object-fit:contain">${demoStars.history.has(i) ? "★ " : ""}${name} · ${demoApp(i)}</button>`
+  ).join("");
+  html("results", `<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px">
+    ${historyExpanded ? "" : `<div id="history-results-grid" aria-label="${historyGrid ? "截图网格" : "截图列表"}" style="flex:1 1 218px;display:grid;gap:6px;align-content:start;grid-template-columns:${historyGrid ? "repeat(auto-fill,minmax(100px,1fr))" : "1fr"}">${cards}</div>`}
+    <section style="flex:1 1 210px;min-width:0">
+      <button onclick="historyExpanded=!historyExpanded;historyZoom=1;filterHistory()">${historyExpanded ? "返回浏览" : "展开预览"}</button>
+      <button aria-label="缩小" onclick="historyZoom=Math.max(1,historyZoom-0.25);filterHistory()">−</button>
+      <button onclick="historyZoom=1;filterHistory()">适应</button>
+      <button aria-label="放大" onclick="historyZoom=Math.min(4,historyZoom+0.25);filterHistory()">＋</button>
+      <div style="max-height:360px;overflow:auto"><img alt="${current.name} 预览" src="images/${current.asset}.webp" style="display:block;width:${historyZoom * 100}%;max-width:none"></div>
+    </section></div>`);
 }
+document.addEventListener("keydown", event => {
+  if (id !== "history" || $("window").hidden || $("modal").open || event.defaultPrevented ||
+      event.isComposing || event.target.closest("input,textarea,[contenteditable]") ||
+      picked < 0 || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (event.metaKey && event.key.toLowerCase() === "c") {
+    event.preventDefault();
+    say("已模拟复制图片");
+  } else if (!event.metaKey && event.key === "Enter" && !event.target.closest("button")) {
+    event.preventDefault();
+    go("pin");
+  } else if (!event.metaKey && event.key === " " && !event.target.closest("button")) {
+    event.preventDefault();
+    historyExpanded = !historyExpanded;
+    historyZoom = 1;
+    filterHistory();
+  } else if (!event.metaKey) {
+    const grid = $("history-results-grid");
+    const columns = historyGrid && grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 1;
+    const offset = {ArrowUp: -columns, ArrowDown: columns, ArrowLeft: historyGrid ? -1 : 0, ArrowRight: historyGrid ? 1 : 0}[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    const rows = historyRows();
+    const index = rows.findIndex(row => row.i === picked);
+    selectHistory(rows[Math.max(0, Math.min(rows.length - 1, index + offset))].i);
+  }
+});
 function clearDemoHistory(includeStars) {
   for (const i of [0, 1]) {
     if (includeStars || !demoStars.history.has(i)) state["removed" + i] = true;
@@ -1163,23 +1166,6 @@ function act(i) {
         if (!target.closest("p")?.hidden) target.focus();
         break;
       }
-      case "recentGrid":
-        recentExpanded = false;
-        recentZoom = 1;
-        showRecent();
-        break;
-      case "recentExpand":
-        recentExpanded = !recentExpanded;
-        recentZoom = 1;
-        showRecent();
-        break;
-      case "recentZoom":
-        recentZoom = Math.min(4, recentZoom + 0.25);
-        showRecent();
-        break;
-      case "recentSearch":
-        $("recent-query").focus();
-        break;
       case "shape":
         tool = lastShape;
         break;
@@ -1226,18 +1212,6 @@ function act(i) {
       case "resetRules":
         rules(d === "all");
         break;
-      case "delay3":
-      case "delay5": {
-        let n = +d.at(-1);
-        clearInterval(timer);
-        countdown = true;
-        say(n + " 秒后截屏");
-        timer = setInterval(
-          () => (--n ? say(n + " 秒后截屏") : go("region")),
-          1000,
-        );
-        break;
-      }
       case "auto":
         clearInterval(timer);
         timer = setInterval(() => {
@@ -1315,18 +1289,16 @@ function act(i) {
       case "favorite":
       case "resetFilters": {
         const f = demoFilters[id], stars = demoStars[id];
-        const item = id === "recent" ? recentIndex : picked;
+        const item = picked;
         if (d === "favorite") {
           if (item < 0) return say("请先选择一张截图");
           if (!stars.delete(item)) stars.add(item);
         } else if (d === "resetFilters") {
           demoFilters[id] = {};
-          if (id === "recent") recentQuery = $("recent-query").value = "";
-          else $("history-query").value = "";
+          $("history-query").value = "";
         } else if (d === "favoritesOnly") f[d] = !f[d];
         else f[d] = ((f[d] || 0) + 1) % (d === "dateFilter" ? demoDates : demoApps).length;
-        if (id === "recent") showRecent();
-        else filterHistory();
+        filterHistory();
         break;
       }
       case "remove":

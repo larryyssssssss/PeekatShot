@@ -25,14 +25,13 @@
       switch id {
       case "capture": return drawing + ["自动打码与复核", "识字与翻译", "截图问答与扫码", "长截图与录屏", "美化与导出", "置顶与复制"]
       case "edit": return drawing + ["美化与保存", "标注后置顶"]
-      case "menu": return ["开始截屏", "最近截图", "打开偏好设置"]
-      case "more": return ["打开图片编辑", "连续截图与拼图", "无痕模式", "检查更新"]
+      case "menu": return ["开始截屏", "截图历史", "打开偏好设置"]
+      case "more": return ["连续截图与拼图", "无痕模式", "检查更新"]
       case "quick": return ["补充标注", "提取文字", "翻译原图", "置顶与保存"]
       case "pin": return ["翻转与透明度", "缩放与折叠", "继续标注", "识别表格", "美化贴图", "角外旋转与角内缩放", "划词后拆词提取", "从工具条关闭贴图"]
       case "region": return ["框选与调整", "全屏与取色"]
       case "beauty": return ["背景与边框", "添加水印", "保存成品"]
-      case "history": return ["多选拼图", "继续编辑", "重新贴图", "美化与另存"]
-      case "recent": return ["展开与缩放", "搜索后贴图"]
+      case "history": return ["多选拼图", "继续编辑", "重新贴图", "美化与另存", "切换视图与预览"]
       case "ocr": return ["查找与替换", "原图对照与表格", "校对后翻译"]
       case "ai": return ["截图问答", "切换会话与附件"]
       case "collage": return ["排序与间距", "追加与导出"]
@@ -492,17 +491,6 @@
           try await mark(0.84, 0.16, 6, "选择文字水印，添加右下角署名") { run(4) }
           try await mark(0.84, 0.29, 7, "改成平铺，检查水印密度") { run(5) }
         }
-      case "recent":
-        let r = RecentHistoryController.shared
-        r.selection = RecentSelection()
-        r.isExpanded = false
-        r.zoom = 1
-        try await mark(0.24, 0.19, 0, "选中另一张缩略图，右侧跟随切换") {
-          if let item = HistoryManager.shared.items.dropFirst().first { r.select(item) }
-        }
-        try await tap("recent.1", "展开大图预览")
-        try await tap("recent.15", "放大，检查文字细节")
-        try await tap("recent.1", "回到多排网格")
       case "collage":
         let c = CollageController.shared
         let old = (c.horizontal, c.gap, c.entries)
@@ -522,8 +510,8 @@
         }
       case "history":
         signal(0)
-        try await mark(0.15, 0.17, 14, "选中一条历史，查看右侧原图") { signal(1) }
-        try await mark(0.15, 0.28, 14, "按住 ⌘ 追加一张截图") { signal(2) }
+        try await mark(0.15, 0.17, 19, "选中一条历史，查看右侧原图") { signal(1) }
+        try await mark(0.15, 0.28, 19, "按住 ⌘ 追加一张截图") { signal(2) }
         let items = CollageController.shared.entries
         restore = { CollageController.shared.entries = items }
         try await link("history.0", "collage", "点拼图，把两张原图按时间排好")
@@ -648,7 +636,7 @@
           for: .capture)
         signal(0)
         try await wait(1.4)
-        say("清除这条快捷键，再恢复原设置", 8)
+        say("清除这条快捷键，再恢复原设置", 7)
         s.setHotKey(nil, for: .capture)
       case "access":
         let p = PermissionService.shared

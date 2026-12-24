@@ -19,6 +19,7 @@
 
     var rows: [String: [String]] = [:]
     var history: [String: [[String]]] = [:]
+    var retiredControls: [String: [[String]]] = [:]
     var aliases = [String: String]()
     var focusKey: String {
       if current == "mosaic", !detail.isEmpty,
@@ -39,6 +40,8 @@
       let styleKeys = ctx.evaluateScript("mosaicStyles.map(s=>s.key)")!.toArray() as! [String]
       precondition(styleKeys == MosaicStyle.allCases.map(\.rawValue))
       let changes = ctx.evaluateScript("changes")?.toDictionary() as? [String: [[String]]] ?? [:]
+      let retiredKeys = Set(ctx.evaluateScript("Object.keys(retired)")!.toArray() as! [String])
+      retiredControls = changes.filter { retiredKeys.contains($0.key) }
       let keys = [
         "rectangle", "arrow", "pen", "highlighter", "mosaic", "text", "stepNumber", "spotlight",
         "ruler", "eraser", "mask", "undo", "redo", "ai", "translate", "ocr", "qr", "scroll",
@@ -112,6 +115,19 @@
                 }
               }
             }.menuStyle(.borderlessButton)
+            let retired = model.retiredControls.keys.sorted().filter { $0.hasPrefix(model.page + "/") }
+            if !retired.isEmpty {
+              DisclosureGroup("已下线或合并") {
+                ForEach(retired, id: \.self) { entry in
+                  if let change = model.retiredControls[entry]?.first {
+                    Text(String(entry.split(separator: "/").last ?? "")).bold()
+                    Text(change[1]).strikethrough().foregroundStyle(.secondary)
+                    Text(change[2])
+                    Text(change[3]).font(.caption).foregroundStyle(.secondary)
+                  }
+                }
+              }
+            }
             Divider()
           }
           Text(row[0]).font(.title.bold())
