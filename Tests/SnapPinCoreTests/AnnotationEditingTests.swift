@@ -207,6 +207,61 @@ final class AnnotationEditingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AnnotationItem.self, from: JSONEncoder().encode(savedItem)), savedItem)
     }
 
+    func testEraserSupportsMosaicPartialEraseAndSpotlightBorderRemoval() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 160, height: 100)
+        let source = try whiteImage(size: bounds.size)
+        let mosaic = AnnotationItem(
+            tool: .mosaic,
+            color: .init(r: 0, g: 0, b: 0),
+            lineWidth: 2,
+            startPoint: CGPoint(x: 10, y: 20),
+            endPoint: CGPoint(x: 70, y: 80),
+            mosaicStyle: .pixelate
+        )
+        var spotlight = AnnotationItem(
+            tool: .spotlight,
+            color: .init(r: 255, g: 59, b: 48),
+            lineWidth: 4,
+            startPoint: CGPoint(x: 90, y: 20),
+            endPoint: CGPoint(x: 150, y: 80)
+        )
+        spotlight.spotlightOutlineWidth = 4
+        let doc = AnnotationDocument(items: [mosaic, spotlight])
+
+        func export(_ items: [AnnotationItem]) throws -> PixelBuffer {
+            let image = try XCTUnwrap(AnnotationRenderer.exportCompositeImage(
+                sourceImage: source, cropLocalRect: bounds, scaleFactor: 1, items: items))
+            return try XCTUnwrap(PixelBuffer(cgImage: image))
+        }
+
+        // 1. 局部擦除马赛克中部：擦过处露出压暗底图（与聚光灯外空白处同色），未擦处仍保留马赛克，且不影响聚光灯
+        var mosaicErasure = AnnotationErasure(at: CGPoint(x: 40, y: 35), radius: 8)
+        mosaicErasure.points.append(CGPoint(x: 40, y: 65))
+        doc.erase(mosaicErasure)
+        let afterMosaicErase = try export(doc.items)
+        XCTAssertEqual(afterMosaicErase.colorAt(x: 40, y: 50), afterMosaicErase.colorAt(x: 5, y: 5))
+        XCTAssertNotEqual(afterMosaicErase.colorAt(x: 18, y: 50), afterMosaicErase.colorAt(x: 5, y: 5))
+        XCTAssertEqual(doc.items.count, 2)
+
+        // 2. 在聚光灯内部空白处擦除，不会误删聚光灯
+        let insideSpotlight = AnnotationErasure(at: CGPoint(x: 120, y: 50), radius: 6)
+        doc.erase(insideSpotlight)
+        XCTAssertEqual(doc.items.count, 2)
+
+        // 3. 擦过聚光灯红框边界，整块移除聚光灯并支持撤销；此时马赛克擦除处完全恢复纯白底
+        var borderErasure = AnnotationErasure(at: CGPoint(x: 90, y: 40), radius: 6)
+        borderErasure.points.append(CGPoint(x: 90, y: 60))
+        doc.erase(borderErasure)
+        XCTAssertEqual(doc.items.count, 1)
+        XCTAssertEqual(doc.items.first?.tool, AnnotationTool.mosaic)
+        let afterSpotlightErase = try export(doc.items)
+        XCTAssertEqual(afterSpotlightErase.colorAt(x: 40, y: 50).r, 255)
+        XCTAssertLessThan(afterSpotlightErase.colorAt(x: 18, y: 50).r, 240)
+
+        XCTAssertTrue(doc.undo())
+        XCTAssertEqual(doc.items.count, 2)
+    }
+
     @MainActor
     func testCaptureClicksEditAnArrowAndAPlacedNumber() throws {
         _ = NSApplication.shared

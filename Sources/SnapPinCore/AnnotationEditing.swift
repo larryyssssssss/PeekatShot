@@ -53,7 +53,7 @@ extension AnnotationTool {
 
     var canErase: Bool {
         switch self {
-        case .rectangle, .ellipse, .arrow, .pen, .highlighter, .text, .stepNumber, .ruler: return true
+        case .rectangle, .ellipse, .arrow, .pen, .highlighter, .mosaic, .text, .stepNumber, .ruler: return true
         default: return false
         }
     }
@@ -78,6 +78,11 @@ extension AnnotationItem {
             }
             return AnnotationRenderer.smoothPath(points).copy(strokingWithWidth: width,
                 lineCap: .round, lineJoin: .round, miterLimit: 1)
+        case .spotlight:
+            let corner = min(8, min(rect.width, rect.height) * 0.2)
+            let outline = CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+            let width = max(spotlightOutlineWidth ?? 1.5, 6)
+            return outline.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1)
         default:
             return CGPath(rect: rect, transform: nil)
         }
@@ -134,9 +139,15 @@ extension AnnotationDocument {
     public func previewErasing(_ stroke: AnnotationErasure) -> [AnnotationItem] {
         let path = stroke.path
         let area = path.boundingBoxOfPath
-        return items.map { item in
+        return items.compactMap { item in
+            let hitMargin = max(item.lineWidth, item.spotlightOutlineWidth ?? 6)
+            guard item.boundingRect.insetBy(dx: -hitMargin, dy: -hitMargin).intersects(area) else {
+                return item
+            }
+            if item.tool == .spotlight {
+                return item.erasingRegion.intersects(path, using: .winding) ? nil : item
+            }
             guard item.tool.canErase,
-                  item.boundingRect.insetBy(dx: -item.lineWidth, dy: -item.lineWidth).intersects(area),
                   item.erasingRegion.intersects(path, using: .winding)
             else { return item }
             var erased = item
