@@ -134,15 +134,3 @@ extension AnnotationItem {
         boundingRect.insetBy(dx: -4 * scale, dy: -4 * scale)
     }
 }
-
-func drawEraserCursor(in context: CGContext, at point: CGPoint, radius: CGFloat, scale: CGFloat) {
-    let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
-    context.saveGState()
-    context.setStrokeColor(NSColor.black.withAlphaComponent(0.7).cgColor)
-    context.setLineWidth(3 * scale)
-    context.strokeEllipse(in: rect)
-    context.setStrokeColor(NSColor.white.cgColor)
-    context.setLineWidth(scale)
-    context.strokeEllipse(in: rect)
-    context.restoreGState()
-}

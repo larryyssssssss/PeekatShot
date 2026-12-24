@@ -92,7 +92,6 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
     private var toolWidths: [AnnotationTool: CGFloat] = [:]
     private var activeLineWidth: CGFloat { toolWidths[activeTool] ?? activeTool.defaultWidth }
     private var eraserStroke: AnnotationErasure?
-    private var eraserLocation: CGPoint?
     private var activeIsFilled: Bool = false
     private var activeBadgeBorderHidden = false
     private var activeBadgeBorderColor: RGBAColor?
@@ -183,6 +182,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         activeTool = tool
         activeColor = toolColors[tool] ?? tool.initialColor
         if tool == .pen || tool == .highlighter { scanTextLinesIfNeeded() }
+        refreshToolCursor()
         refreshAnnotationToolbar()
         needsDisplay = true
     }
@@ -241,6 +241,7 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
                 guard let self else { return }
                 if !self.editSelected({ $0.applyWidth(width, viewScale: self.imageToViewScale) }) {
                     self.toolWidths[self.activeTool] = width
+                    self.refreshToolCursor()
                 }
                 self.inlineTextView?.font = .systemFont(ofSize: 14 + width * 2.2, weight: .medium)
                 self.needsDisplay = true
@@ -330,7 +331,6 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
         let local = viewPointToImageLocal(pt)
         if activeTool == .eraser {
             eraserStroke = AnnotationErasure(at: local, radius: activeLineWidth * imageToViewScale / 2)
-            eraserLocation = local
             needsDisplay = true
             return
         }
@@ -406,16 +406,18 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if activeTool == .eraser {
-            eraserLocation = viewPointToImageLocal(point)
-            needsDisplay = true
-        }
         updateCursor(at: point, options: event.modifierFlags)
     }
 
     override func flagsChanged(with event: NSEvent) {
         guard dragOrigin == nil, draftItem == nil, eraserStroke == nil, let window else { return }
         updateCursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil), options: event.modifierFlags)
+    }
+
+    private func refreshToolCursor() {
+        guard let window else { return }
+        updateCursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil),
+                     options: NSEvent.modifierFlags)
     }
 
     private func updateCursor(at point: CGPoint, options: NSEvent.ModifierFlags = []) {
@@ -444,11 +446,9 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
                 return
             }
         }
-        switch activeTool {
-        case .select: NSCursor.arrow.set()
-        case .text: NSCursor.iBeam.set()
-        default: NSCursor.crosshair.set()
-        }
+        let scale = imageToViewScale
+        AnnotationCursorProvider.cursor(for: activeTool, lineWidth: activeLineWidth * scale,
+                                        viewScale: scale).set()
     }
 
     override func updateTrackingAreas() {
@@ -465,7 +465,6 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             let point = viewPointToImageLocal(convert(event.locationInWindow, from: nil))
             let clamped = CGPoint(x: min(max(point.x, 0), imageBounds.maxX), y: min(max(point.y, 0), imageBounds.maxY))
             if eraserStroke?.points.last != clamped { eraserStroke?.points.append(clamped) }
-            eraserLocation = clamped
             needsDisplay = true
             return
         }
@@ -747,9 +746,6 @@ private final class PinAnnotationEditorView: NSView, NSTextViewDelegate {
             } else {
                 AnnotationHandle.draw(item: item, in: ctx, scale: imageToViewScale)
             }
-        }
-        if activeTool == .eraser, let point = eraserLocation, imageBounds.contains(point) {
-            drawEraserCursor(in: ctx, at: point, radius: activeLineWidth * imageToViewScale / 2, scale: imageToViewScale)
         }
         ctx.restoreGState()
     }

@@ -83,7 +83,6 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     private var toolWidths: [AnnotationTool: CGFloat] = [:]
     private var activeLineWidth: CGFloat { toolWidths[activeTool] ?? activeTool.defaultWidth }
     private var eraserStroke: AnnotationErasure?
-    private var eraserLocation: CGPoint?
     private var activeIsFilled: Bool = false
     private var activeBadgeBorderHidden = false
     private var activeBadgeBorderColor: RGBAColor?
@@ -122,8 +121,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         selectedAnnotationID = nil
         activeTool = tool
         activeColor = toolColors[tool] ?? tool.initialColor
+        refreshToolCursor()
         refreshAnnotationToolbar()
-        updateCursor(for: hoverPoint ?? .zero)
         needsDisplay = true
     }
 
@@ -184,6 +183,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 guard let self else { return }
                 if !self.editSelected({ $0.applyWidth(width, viewScale: 1) }) {
                     self.toolWidths[self.activeTool] = width
+                    self.refreshToolCursor()
                 }
                 self.inlineTextView?.font = .systemFont(ofSize: 14 + width * 2.2, weight: .medium)
                 self.needsDisplay = true
@@ -262,7 +262,6 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         document.clear()
         draftAnnotation = nil
         eraserStroke = nil
-        eraserLocation = nil
         selectedAnnotationID = nil
         textLineScanTask?.cancel()
         textLineScanTask = nil
@@ -278,10 +277,6 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if activeTool == .eraser {
-            eraserLocation = pt
-            needsDisplay = true
-        }
         hoverPoint = pt
 
         switch phase {
@@ -468,7 +463,6 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
             if activeTool == .eraser, selectionRect.contains(pt) {
                 eraserStroke = AnnotationErasure(at: pt, radius: activeLineWidth / 2)
-                eraserLocation = pt
                 phase = .erasing
                 needsDisplay = true
                 return
@@ -589,7 +583,6 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
         case .erasing:
             if eraserStroke?.points.last != clamped { eraserStroke?.points.append(clamped) }
-            eraserLocation = clamped
             needsDisplay = true
 
         case .resizingAnnotation(let original, let origin, let handle, let didMove):
@@ -1497,6 +1490,12 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         return nil
     }
 
+    private func refreshToolCursor() {
+        guard let window else { return }
+        updateCursor(for: convert(window.mouseLocationOutsideOfEventStream, from: nil),
+                     options: NSEvent.modifierFlags)
+    }
+
     private func updateCursor(for point: CGPoint, options: NSEvent.ModifierFlags = []) {
         if let editor = sizeEditor {
             if editor.frame.contains(point) { return }
@@ -1516,7 +1515,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             return
         }
         if activeTool == .eraser, selectionRect.contains(point) {
-            NSCursor.crosshair.set()
+            AnnotationCursorProvider.cursor(for: activeTool, lineWidth: activeLineWidth).set()
             return
         }
         let canSelect = !options.contains(.option) && activeTool != .eraser
@@ -1538,11 +1537,8 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 NSCursor.openHand.set()
                 return
             }
-            switch activeTool {
-            case .select: NSCursor.openHand.set()
-            case .text:   NSCursor.iBeam.set()
-            default:      NSCursor.crosshair.set()
-            }
+            AnnotationCursorProvider.cursor(for: activeTool, lineWidth: activeLineWidth,
+                                            selectionCursor: .openHand).set()
         } else {
             NSCursor.arrow.set()
         }
@@ -1552,7 +1548,10 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         switch handle {
         case .left, .right: NSCursor.resizeLeftRight.set()
         case .top, .bottom: NSCursor.resizeUpDown.set()
-        case .some: NSCursor.crosshair.set()
+        case .topLeft: PinResizeZone.topLeft.cursor.set()
+        case .topRight: PinResizeZone.topRight.cursor.set()
+        case .bottomLeft: PinResizeZone.bottomLeft.cursor.set()
+        case .bottomRight: PinResizeZone.bottomRight.cursor.set()
         case nil: NSCursor.arrow.set()
         }
     }
@@ -1640,9 +1639,6 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     AnnotationHandle.draw(item: selItem, in: ctx, scale: 1)
                 }
                 ctx.restoreGState()
-            }
-            if activeTool == .eraser, let point = eraserLocation, spot.contains(point) {
-                drawEraserCursor(in: ctx, at: point, radius: activeLineWidth / 2, scale: 1)
             }
             ctx.restoreGState()
         }
