@@ -5,7 +5,7 @@ import Combine
 import SnapPinCore
 
 /// 基于 Carbon RegisterEventHotKey 的全局快捷键注册管理器
-/// 默认不绑定任何键位，与 AppSettings.shared.hotKeys 自动同步
+/// 与 AppSettings.shared.hotKeys 自动同步，并报告注册失败。
 @MainActor
 final class HotKeyManager: ObservableObject {
     static let shared = HotKeyManager()
@@ -44,12 +44,14 @@ final class HotKeyManager: ObservableObject {
             guard combo.isValidGlobalShortcut else { continue }
             var hotKeyRef: EventHotKeyRef?
             let hotKeyID = EventHotKeyID(signature: signature, id: action.numericID)
+            // Prevent two Carbon handlers from firing for the default capture key.
+            let options = action == .capture && combo == .defaultCapture ? OptionBits(kEventHotKeyExclusive) : 0
             let status = RegisterEventHotKey(
                 combo.keyCode,
                 combo.carbonModifiers,
                 hotKeyID,
                 GetApplicationEventTarget(),
-                0,
+                options,
                 &hotKeyRef
             )
             if status == noErr, let ref = hotKeyRef {

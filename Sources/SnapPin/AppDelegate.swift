@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         statusItem.button?.toolTip = L10n.t("PeekatShot — Capture, Pin, Translate & Ask AI", zh: "PeekatShot — 截屏、贴图、翻译与 AI 助手")
 
-        let hotKeys = AppSettings.shared.hotKeys
+        let hotKeys = AppSettings.shared.hotKeys.filter { HotKeyManager.shared.registrationErrors[$0.key] == nil }
 
         // 若开启无痕模式，在顶部醒目提示，点击可直接退出无痕
         if CapturePrivacy.enabled {

@@ -48,6 +48,9 @@ public struct KeyCombo: Equatable, Hashable, Codable, Sendable {
     public static let optionMask: UInt32  = 1 << 11  // 2048
     public static let controlMask: UInt32 = 1 << 12  // 4096
 
+    // Carbon kVK_ANSI_4 is the number-row 4, independent of the active input source.
+    public static let defaultCapture = KeyCombo(keyCode: 21, carbonModifiers: controlMask | shiftMask)
+
     public init(keyCode: UInt32, carbonModifiers: UInt32) {
         self.keyCode = keyCode
         self.carbonModifiers = carbonModifiers

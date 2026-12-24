@@ -270,7 +270,8 @@ private struct ShortcutsSettingsTab: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.t("Global Shortcuts", zh: "自定义全局快捷键"))
                         .font(.headline)
-                    Text(L10n.t("Shortcuts start unassigned to avoid conflicts. Click a field and press a key combination. Use Esc to cancel or Delete to clear it.", zh: "默认全部留空，避免与你已安装的 Snipaste 冲突。点击右侧按键框即可录制，按 Esc 取消、退格键清空。"))
+                    Text(L10n.t("Start Capture defaults to \(KeyCombo.defaultCapture.displayString) on a fresh install. Click a field to record a shortcut. Press Esc to cancel or Delete to clear it.",
+                                zh: "首次安装默认用 \(KeyCombo.defaultCapture.displayString) 开始截屏。点击按键框录制，按 Esc 取消，按退格键清空。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

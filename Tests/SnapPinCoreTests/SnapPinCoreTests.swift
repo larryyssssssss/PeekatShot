@@ -109,14 +109,16 @@ final class SnapPinCoreTests: XCTestCase {
         XCTAssertEqual(exported?.height, 20)
     }
 
-    func testHotKeyModelsAndDefaultEmptySettings() {
+    func testHotKeyModelsAndDefaultCapture() {
         let suiteName = "com.snappin.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = AppSettings(defaults: defaults)
-        // 默认不绑定任何快捷键，避免与已有工具冲突
-        XCTAssertTrue(settings.hotKeys.isEmpty)
+        XCTAssertEqual(settings.hotKeys, [.capture: .defaultCapture])
+        XCTAssertEqual(settings.hotKeys[.capture]?.displayString, "⌃⇧4")
+        defaults.set(true, forKey: AppSettings.onboardingCompletionKey)
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeys, [.capture: .defaultCapture])
 
         let cmdShiftA = KeyCombo(keyCode: 0, carbonModifiers: KeyCombo.cmdMask | KeyCombo.shiftMask)
         XCTAssertTrue(cmdShiftA.isValidGlobalShortcut)
@@ -136,6 +138,22 @@ final class SnapPinCoreTests: XCTestCase {
         settings.setHotKey(cmdShiftA, for: .pinClipboard)
         XCTAssertNil(settings.hotKeys[.capture])
         XCTAssertEqual(settings.hotKeys[.pinClipboard], cmdShiftA)
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeys, [.pinClipboard: cmdShiftA])
+
+        settings.setHotKey(nil, for: .pinClipboard)
+        XCTAssertTrue(AppSettings(defaults: defaults).hotKeys.isEmpty)
+    }
+
+    func testCaptureDefaultDoesNotChangeExistingUnboundInstall() {
+        let suiteName = "com.snappin.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set(AppLanguage.system.rawValue, forKey: L10n.languageKey)
+        XCTAssertTrue(AppSettings(defaults: defaults).hotKeys.isEmpty)
+        defaults.removeObject(forKey: L10n.languageKey)
+        defaults.set(true, forKey: AppSettings.onboardingCompletionKey)
+        XCTAssertTrue(AppSettings(defaults: defaults).hotKeys.isEmpty)
     }
 
     func testBeautifyRendererAndSpotlightRuler() throws {

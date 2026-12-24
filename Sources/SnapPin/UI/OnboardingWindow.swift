@@ -15,8 +15,7 @@ final class OnboardingWindowController {
     private init() {}
 
     func showIfNeeded() {
-        let key = "com.snappin.didCompleteOnboarding.v1"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        guard !UserDefaults.standard.bool(forKey: AppSettings.onboardingCompletionKey) else { return }
         show()
     }
 
@@ -31,11 +30,11 @@ final class OnboardingWindowController {
 
         let hosting = NSHostingController(rootView: OnboardingRootView(
             onFinish: { [weak self] in
-                UserDefaults.standard.set(true, forKey: "com.snappin.didCompleteOnboarding.v1")
+                UserDefaults.standard.set(true, forKey: AppSettings.onboardingCompletionKey)
                 self?.close()
             },
             onOpenProviderSettings: { [weak self] in
-                UserDefaults.standard.set(true, forKey: "com.snappin.didCompleteOnboarding.v1")
+                UserDefaults.standard.set(true, forKey: AppSettings.onboardingCompletionKey)
                 self?.close()
                 SettingsWindowController.shared.show(initialTab: .providers)
             }
@@ -80,6 +79,7 @@ private struct OnboardingRootView: View {
     @State private var currentStep: Step = .welcome
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var permissionService = PermissionService.shared
+    @ObservedObject private var hotKeyManager = HotKeyManager.shared
     let onFinish: () -> Void
     let onOpenProviderSettings: () -> Void
 
@@ -352,7 +352,8 @@ private struct OnboardingRootView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.t("Set Your Global Shortcuts", zh: "录制你的专属全局快捷键"))
                     .font(.system(size: 15, weight: .semibold))
-                Text(L10n.t("Shortcuts start unassigned to avoid conflicts. Click a field and press a key combination such as ⌥A or F1.", zh: "为避免与系统截图或其他截图软件冲突，SnapPin 默认不抢占任何快捷键。点击右侧输入框按下组合键即可绑定（推荐 ⌥A 或 F1）。"))
+                Text(L10n.t("Start Capture defaults to \(KeyCombo.defaultCapture.displayString). Click a shortcut field to change it or assign another action.",
+                            zh: "开始截屏默认使用 \(KeyCombo.defaultCapture.displayString)。点击按键框即可修改，或给其他动作设置快捷键。"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -370,6 +371,12 @@ private struct OnboardingRootView: View {
                     .padding(11)
                     .background(SnapPinTheme.cardBackground, in: RoundedRectangle(cornerRadius: 9))
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(SnapPinTheme.cardBorder, lineWidth: 1))
+                }
+                if let error = hotKeyManager.registrationErrors[.capture] {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 

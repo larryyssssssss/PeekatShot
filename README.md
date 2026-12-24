@@ -16,6 +16,8 @@ Select a region, window, or interface element and fine-tune the selection. Add s
 
 ![PeekatShot editor with a marked heading, arrow, and redacted sample address](docs/images/en/annotate.webp)
 
+On a fresh install of the current build, press Control–Shift–4 to start capturing. You can change the shortcut in Settings → Shortcuts.
+
 When saving an image, expand Export Options to set pixel dimensions or a file-size limit. Width and height stay linked by default. Unlock them to enter an exact size. Choose a 256 KB, 1 MB, or custom limit and check the result before saving.
 
 For longer content, capture while scrolling and inspect the joins. Record a selected region as MP4 or GIF when a still image is not enough.

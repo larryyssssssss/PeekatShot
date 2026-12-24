@@ -132,8 +132,9 @@ public struct TranslationProviderConfig: Codable, Equatable, Sendable {
     }
 }
 
-/// 全局应用配置（默认所有全局快捷键为空，由用户在设置页手动录制绑定）
+/// 全局应用配置。首次使用时预设开始截屏快捷键。
 public final class AppSettings: ObservableObject {
+    public static let onboardingCompletionKey = "com.snappin.didCompleteOnboarding.v1"
     #if NATIVE_GUIDE
     private struct GuideVault: ProviderVault {
         func read() throws -> Data? { nil }
@@ -347,12 +348,16 @@ public final class AppSettings: ObservableObject {
         self.vault = vault
         self.defaults = defaults
 
-        if let data = defaults.data(forKey: keyPrefix + "hotKeys"),
+        let hotKeysKey = keyPrefix + "hotKeys"
+        // Older builds write the language preference on launch, even if the welcome guide is dismissed.
+        let needsDefaultCapture = defaults.object(forKey: hotKeysKey) == nil
+            && defaults.object(forKey: L10n.languageKey) == nil
+            && !defaults.bool(forKey: Self.onboardingCompletionKey)
+        if let data = defaults.data(forKey: hotKeysKey),
            let decoded = try? JSONDecoder().decode([HotKeyAction: KeyCombo].self, from: data) {
             self.hotKeys = decoded
         } else {
-            // 默认不预设全局快捷键，避免与当前已安装的截图工具冲突
-            self.hotKeys = [:]
+            self.hotKeys = needsDefaultCapture ? [.capture: .defaultCapture] : [:]
         }
 
         self.enableWindowSnapping = defaults.object(forKey: keyPrefix + "enableWindowSnapping") as? Bool ?? true
@@ -488,6 +493,7 @@ public final class AppSettings: ObservableObject {
         if !secured && !vaultUnavailable && (!providerConfigs.isEmpty || defaults.object(forKey: keyPrefix + "customTranslateAPIKey") != nil) {
             saveProviderConfigs()
         }
+        if needsDefaultCapture { saveHotKeys() }
     }
 
     public func config(for providerID: String, defaultBaseURL: String) -> TranslationProviderConfig {
