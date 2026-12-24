@@ -507,48 +507,15 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
         menu.addItem(withTitle: L10n.t("Save As… (⌘S)", zh: "另存为... (⌘S)"), action: #selector(menuSave), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
-        // 全部平铺直出，方便直接看到和使用每一项能力
-        let zoomMenu = NSMenu()
-        for pct in [50, 75, 100, 150, 200] {
-            let item = NSMenuItem(title: "\(pct)%", action: #selector(menuSetZoom(_:)), keyEquivalent: "")
-            item.tag = pct
-            item.target = self
-            zoomMenu.addItem(item)
-        }
-        let zoomItem = NSMenuItem(title: L10n.t("Zoom (\(Int((zoomScale * 100).rounded()))%)", zh: "缩放比例（当前 \(Int((zoomScale * 100).rounded()))%）"), action: nil, keyEquivalent: "")
-        zoomItem.submenu = zoomMenu
-        menu.addItem(zoomItem)
-
-        let opacityMenu = NSMenu()
-        for pct in [100, 80, 60, 40, 20] {
-            let item = NSMenuItem(title: "\(pct)%", action: #selector(menuSetOpacity(_:)), keyEquivalent: "")
-            item.tag = pct
-            item.target = self
-            opacityMenu.addItem(item)
-        }
-        let opacityItem = NSMenuItem(title: L10n.t("Opacity (\(Int((pinOpacity * 100).rounded()))%)", zh: "不透明度（当前 \(Int((pinOpacity * 100).rounded()))%）"), action: nil, keyEquivalent: "")
-        opacityItem.submenu = opacityMenu
-        menu.addItem(opacityItem)
-
-        menu.addItem(.separator())
         menu.addItem(withTitle: L10n.t("Rotate 90° Clockwise (R)", zh: "顺时针旋转 90° (R)"), action: #selector(menuRotate), keyEquivalent: "").target = self
         menu.addItem(withTitle: L10n.t("Flip Horizontally (H)", zh: "水平翻转 (H)"), action: #selector(menuFlipH), keyEquivalent: "").target = self
         menu.addItem(withTitle: L10n.t("Flip Vertically (V)", zh: "垂直翻转 (V)"), action: #selector(menuFlipV), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
-        let thumbItem = NSMenuItem(title: isThumbnailMode ? L10n.t("Expand to Original Size", zh: "展开原始尺寸") : L10n.t("Collapse to Thumbnail", zh: "折叠为缩略图"), action: #selector(menuToggleThumb), keyEquivalent: "")
-        thumbItem.target = self
-        menu.addItem(thumbItem)
-
         let shadowItem = NSMenuItem(title: L10n.t("Show Window Shadow", zh: "显示窗口阴影"), action: #selector(menuToggleShadow), keyEquivalent: "")
         shadowItem.state = (window?.hasShadow == true) ? .on : .off
         shadowItem.target = self
         menu.addItem(shadowItem)
-
-        let borderItem = NSMenuItem(title: L10n.t("Show Border", zh: "显示细边框"), action: #selector(menuToggleBorder), keyEquivalent: "")
-        borderItem.state = hasBorder ? .on : .off
-        borderItem.target = self
-        menu.addItem(borderItem)
 
         let ghostItem = NSMenuItem(title: L10n.t("Enable Click-Through (Restore in Menu Bar)", zh: "开启鼠标穿透（可在菜单栏恢复）"), action: #selector(menuEnableClickThrough), keyEquivalent: "")
         ghostItem.target = self
@@ -568,14 +535,10 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
     @objc private func menuCopy() { copyImage() }
     @objc private func menuOCR() { runOCR() }
     @objc private func menuSave() { saveImage() }
-    @objc private func menuSetZoom(_ sender: NSMenuItem) { setZoomScale(CGFloat(sender.tag) / 100.0) }
-    @objc private func menuSetOpacity(_ sender: NSMenuItem) { setOpacity(CGFloat(sender.tag) / 100.0) }
     @objc private func menuRotate() { rotateClockwise90() }
     @objc private func menuFlipH() { flipHorizontal() }
     @objc private func menuFlipV() { flipVertical() }
-    @objc private func menuToggleThumb() { toggleThumbnailMode() }
     @objc private func menuToggleShadow() { toggleShadow() }
-    @objc private func menuToggleBorder() { toggleBorder() }
     @objc private func menuEnableClickThrough() { setClickThrough(true) }
     @objc private func menuClose() { closePin() }
 

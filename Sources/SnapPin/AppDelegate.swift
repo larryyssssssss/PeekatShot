@@ -126,13 +126,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             action: #selector(actionPinClipboard)
         ))
 
-        let restore = makeMenuItem(
-            title: L10n.t("Restore Closed Pin", zh: "恢复刚关闭的贴图"),
-            shortcutHint: nil, symbol: "arrow.uturn.backward",
-            action: #selector(actionRestoreClosedPin)
-        )
-        restore.isEnabled = PinManager.shared.canRestoreClosedPin
-        menu.addItem(restore)
+        if PinManager.shared.canRestoreClosedPin {
+            menu.addItem(makeMenuItem(
+                title: L10n.t("Restore Closed Pin", zh: "恢复刚关闭的贴图"),
+                shortcutHint: hotKeys[.restoreClosedPin]?.displayString,
+                symbol: "arrow.uturn.backward",
+                action: #selector(actionRestoreClosedPin)
+            ))
+        }
 
         // 2. 动态贴图控制区（仅桌面有贴图时才显示）
         let pinCount = PinManager.shared.activePinCount
@@ -189,36 +190,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             ))
         }
 
-        // 低频实用工具收纳进「更多工具」二级菜单
-        let toolsMenu = NSMenu()
-        toolsMenu.addItem(makeMenuItem(title: L10n.t("Combine Images & Collage…", zh: "连续截图与拼图…"), shortcutHint: nil, symbol: "rectangle.split.2x1", action: #selector(collage)))
-        if aiCount == 0 {
-            toolsMenu.addItem(makeMenuItem(title: L10n.t("AI Vision Sessions…", zh: "AI 识图会话…"), shortcutHint: nil, symbol: "sparkles", action: #selector(actionShowAIChatHistory)))
-        }
-        toolsMenu.addItem(.separator())
-
-        let desktopHidden = DesktopIconsService.shared.areIconsHidden
-        toolsMenu.addItem(makeMenuItem(
-            title: desktopHidden ? L10n.t("Show Desktop Icons", zh: "恢复显示桌面图标") : L10n.t("Hide Desktop Icons", zh: "一键隐藏桌面图标"),
+        let privacy = makeMenuItem(
+            title: L10n.t("Private Mode (No History)", zh: "无痕模式 · 不留历史"),
             shortcutHint: nil,
-            symbol: desktopHidden ? "eye" : "eye.slash",
-            action: #selector(actionToggleDesktopIcons)
-        ))
-        let privacy = makeMenuItem(title: L10n.t("Private Mode (No History)", zh: "无痕模式 · 不留历史"), shortcutHint: nil, symbol: "eye.slash", action: #selector(togglePrivacy))
+            symbol: "eye.slash",
+            action: #selector(togglePrivacy)
+        )
         privacy.state = CapturePrivacy.enabled ? .on : .off
-        toolsMenu.addItem(privacy)
-
-        toolsMenu.addItem(.separator())
-        toolsMenu.addItem(makeMenuItem(title: L10n.t("Onboarding Guide…", zh: "新手引导…"), shortcutHint: nil, symbol: "questionmark.circle", action: #selector(actionShowOnboarding)))
-        toolsMenu.addItem(makeMenuItem(title: L10n.t("Check for Updates…", zh: "检查更新…"), shortcutHint: nil, symbol: "arrow.down.circle", action: #selector(actionCheckForUpdates)))
-
-        let toolsItem = NSMenuItem(title: L10n.t("More Tools", zh: "更多工具"), action: nil, keyEquivalent: "")
-        if let img = NSImage(systemSymbolName: "wrench.and.screwdriver", accessibilityDescription: "More Tools") {
-            img.isTemplate = true
-            toolsItem.image = img
-        }
-        toolsItem.submenu = toolsMenu
-        menu.addItem(toolsItem)
+        menu.addItem(privacy)
 
         menu.addItem(.separator())
 
@@ -322,18 +301,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc private func actionShowHistory() {
         HistoryWindowController.shared.toggle()
-    }
-
-    @objc private func actionToggleDesktopIcons() {
-        DesktopIconsService.shared.toggle()
-    }
-
-    @objc private func actionShowOnboarding() {
-        OnboardingWindowController.shared.show()
-    }
-
-    @objc private func actionCheckForUpdates() {
-        UpdateCheckerService.shared.checkForUpdates(interactive: true)
     }
 
     @objc private func actionShowSettings() {

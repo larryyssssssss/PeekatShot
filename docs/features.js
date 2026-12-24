@@ -706,7 +706,17 @@ changes["menu/开始截屏"] = changes["intro/录制快捷键"] = changes["keys/
 changes["prefs/控件吸附"] = changes["region/控件吸附"];
 changes["scroll/查看接缝"] = [["v1.0.0 → v1.1.1", "只能查看长图整体预览。", "可切换到接缝附近检查重复和漏行，再返回全图。", "Capture/ScrollingCaptureController.swift"]];
 changes["history/选择记录"] = changes["history/拼图"] = [["v1.0.0 → v1.1.1", "历史窗口一次选中一张图片。", "按住 ⌘ 或 ⇧ 多选，再点拼图，按时间顺序加入。", "UI/HistoryWindow.swift"]];
-changes["general/保留可编辑工程"] = changes["history/继续编辑"];
+changes["general/保留可编辑工程"] = [
+  ["工作区", "在通用设置中暴露「保留可编辑工程」开关。", "已移除设置项，改为后台默认保留，减少普通用户的理解成本。", "UI/SettingsWindow.swift"],
+  ...changes["history/继续编辑"],
+];
+changes["menu/恢复刚关闭的贴图"] = [["工作区", "无已关闭贴图时在菜单栏灰显占位。", "改为仅在有可恢复贴图时动态显示。", "AppDelegate.swift"]];
+changes["more/一键隐藏桌面图标"] = [["工作区", "位于「更多工具」二级菜单。", "已从菜单栏移除，同时取消「更多工具」二级菜单，将无痕模式提至一级菜单，新手引导与检查更新收进偏好设置。", "AppDelegate.swift · UI/SettingsWindow.swift"]];
+changes["capture/自动打码 X"] = [["工作区", "在截图主工具栏独立占一个按钮。", "已合并进马赛克第二排样式栏左侧，快捷键 X 保持直达。", "Capture/CaptureToolbarView.swift"]];
+for (const label of ["聚光灯 9", "像素标尺 M", "识别二维码 Q", "截图美化 B"]) {
+  const history = changes["capture/" + label] ??= [];
+  history.unshift(["工作区", "平铺在截图主工具栏。", "已收进工具栏「更多 ⋯」菜单，快捷键保持直达。", "Capture/CaptureToolbarView.swift"]);
+}
 changes["menu/最近截图"] = changes["recent/选择截图"];
 changes["more/连续截图与拼图"] = [["v1.0.0 → v1.1.1", "", "新增拼图窗口，可连续截图或从历史中多选，再调整顺序并导出。", "UI/CollageWindow.swift"]];
 for (const label of ["恢复刚关闭的贴图", "截屏并直接识字"]) {

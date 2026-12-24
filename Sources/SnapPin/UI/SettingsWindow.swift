@@ -111,7 +111,6 @@ private struct GeneralSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var loginStatusMessage: String?
-    @State private var keepEditableProjects: Bool = EditableCapture.enabled
 
     var body: some View {
         Form {
@@ -132,9 +131,12 @@ private struct GeneralSettingsTab: View {
                 .pickerStyle(.segmented)
                 .help(settings.menuBarIcon.title)
                 HStack {
-                    let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.4"
+                    let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
                     Text(L10n.t("Software Updates (v\(ver))", zh: "版本更新（v\(ver)）"))
                     Spacer()
+                    Button(L10n.t("Onboarding Guide…", zh: "新手引导…")) {
+                        OnboardingWindowController.shared.show()
+                    }
                     Button(L10n.t("Check for Updates…", zh: "检查更新…")) {
                         UpdateCheckerService.shared.checkForUpdates(interactive: true)
                     }
@@ -197,16 +199,6 @@ private struct GeneralSettingsTab: View {
                             .frame(width: 38, alignment: .trailing)
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Toggle(L10n.t("Keep editable capture projects", zh: "保留可编辑工程"), isOn: $keepEditableProjects)
-                        .onChange(of: keepEditableProjects) { _, enabled in
-                            EditableCapture.enabled = enabled
-                        }
-                    Text(L10n.t("Stores original base image alongside annotations for re-editing later.", zh: "同时保留底图与标注层，便于后续二次修改。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Section(L10n.t("Capture History", zh: "截图历史")) {
@@ -231,7 +223,6 @@ private struct GeneralSettingsTab: View {
         .formStyle(.grouped)
         .onAppear {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
-            keepEditableProjects = EditableCapture.enabled
         }
     }
 

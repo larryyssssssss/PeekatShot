@@ -52,6 +52,7 @@ final class CaptureToolbarView: NSView {
     private let hoverTipLabel = NSTextField(labelWithString: "")
 
     private var toolButtons: [AnnotationTool: ActionButton] = [:]
+    private var moreToolsButton: ActionButton?
     private var undoButton: ActionButton!
     private var redoButton: ActionButton!
     private var colorButtons: [(RGBAColor, ColorSwatchButton)] = []
@@ -88,11 +89,10 @@ final class CaptureToolbarView: NSView {
         let extraCount =
             (callbacks.onTranslate != nil ? 1 : 0) +
             (callbacks.onAskAI != nil ? 1 : 0) +
-            (callbacks.onAutoRedact != nil ? 1 : 0) +
             (callbacks.onScrollCapture != nil ? 1 : 0) +
             (callbacks.onRecordRegion != nil ? 1 : 0)
-        // 10 标注 + 2 撤销重做 + 7 动作 + 可选动作
-        let totalButtons = 10 + 2 + 7 + extraCount
+        // 8 高频标注 + 2 撤销重做 + 6 固定动作（OCR/更多/保存/贴图/取消/复制）+ 可选扩展动作
+        let totalButtons = 8 + 2 + 6 + extraCount
         return CGFloat(totalButtons) * 38.0 + 34.0
     }
 
@@ -205,17 +205,15 @@ final class CaptureToolbarView: NSView {
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        // 按工作流 4 分区排布：① 高频标注 → ② 撤销重做 → ③ AI/扩展能力 → ④ 最终交付（最右主操作）
+        // 按工作流 4 分区排布：① 高频标注 → ② 撤销重做 → ③ AI/扩展能力（低频收进更多 ⋯） → ④ 最终交付
         let drawingTools: [(AnnotationTool, String, NSColor, String)] = [
             (.rectangle, "rectangle", .systemOrange, L10n.t("Shapes · Choose rectangle or ellipse (1 / 2)", zh: "形状 · 点开切换方框或椭圆 (1 / 2)")),
             (.arrow, "arrow.up.right", .systemOrange, L10n.t("Arrow (3)", zh: "箭头标注 (3)")),
             (.pen, "pencil", NSColor(srgbRed: 0.84, green: 0.75, blue: 0.63, alpha: 1), L10n.t("Pen · Draw across text to underline · Hold ⌥ for freehand (4)", zh: "画笔 · 贴着文字横划可对齐 · 按住 ⌥ 自由手绘 (4)")),
             (.highlighter, "paintbrush.fill", .systemYellow, L10n.t("Highlighter · Drag over text · Hold ⌥ for freehand (5)", zh: "荧光笔 · 可跨行标记文字 · 按住 ⌥ 自由手绘 (5)")),
             (.text, "t.square", .systemCyan, L10n.t("Text — Double-click existing text to edit (7)", zh: "输入文字 — 双击已有文字可重编 (7)")),
-            (.mosaic, "checkerboard.rectangle", .systemPurple, L10n.t("Mosaic (6)", zh: "马赛克 (6)")),
+            (.mosaic, "checkerboard.rectangle", .systemPurple, L10n.t("Mosaic & Auto Redact (6 / X)", zh: "马赛克与自动打码 (6 / X)")),
             (.stepNumber, "1.circle", .systemMint, L10n.t("Numbered Steps (8)", zh: "序号步骤标 (8)")),
-            (.spotlight, "sun.max.fill", .systemYellow, L10n.t("Spotlight (9)", zh: "聚光灯聚焦 (9)")),
-            (.ruler, "ruler", .systemCyan, L10n.t("Pixel Ruler (M)", zh: "像素标尺测量 (M)")),
             (.eraser, "eraser", .systemPink, L10n.t("Erase parts of annotations (E)", zh: "橡皮擦 · 擦掉部分标注 (E)"))
         ]
 
@@ -229,13 +227,6 @@ final class CaptureToolbarView: NSView {
             btn.setAccessibilityLabel(tool.label)
             toolButtons[tool] = btn
             stack.addArrangedSubview(btn)
-        }
-
-        if let onAutoRedact = callbacks.onAutoRedact {
-            let redactBtn = makeIconButton(symbol: "eye.slash.fill", tooltip: L10n.t("X Mask · Tab Review · P Preview", zh: "X 自动打码 · Tab 复核 · P 预览"), tint: NSColor.systemYellow) {
-                onAutoRedact()
-            }
-            stack.addArrangedSubview(redactBtn)
         }
 
         stack.addArrangedSubview(makeDivider())
@@ -272,11 +263,7 @@ final class CaptureToolbarView: NSView {
         let ocrBtn = makeTextBadgeButton(text: "OCR", tooltip: L10n.t("O OCR · ⇧O Copy text only", zh: "O 识字 / 转表格 · ⇧O 只复制文字"), tint: NSColor.systemCyan, fontSize: Self.toolbarBadgeFontSize) { [weak self] in
             self?.callbacks.onOCR()
         }
-        let qrBtn = makeIconButton(symbol: "qrcode.viewfinder", tooltip: L10n.t("Scan QR Code or Barcode (Q)", zh: "识别二维码/条形码 (Q)"), tint: NSColor.systemTeal) { [weak self] in
-            self?.callbacks.onQRCode()
-        }
         stack.addArrangedSubview(ocrBtn)
-        stack.addArrangedSubview(qrBtn)
 
         if let onScroll = callbacks.onScrollCapture {
             let scrollBtn = makeIconButton(symbol: "scroll", tooltip: L10n.t("Scrolling Capture — Automatic or Manual (L)", zh: "滚动长截图 — 自动/手动拼接长图 (L)"), tint: NSColor.systemMint) {
@@ -292,11 +279,13 @@ final class CaptureToolbarView: NSView {
             stack.addArrangedSubview(recBtn)
         }
 
-        // 低频项「美化与水印」后置在扩展区最末位，把黄金位置留给高频功能
-        let beautifyBtn = makeIconButton(symbol: "sparkles", tooltip: L10n.t("Screenshot Studio (B)", zh: "截图美化与水印工作室 (B)"), tint: NSColor.systemPurple) { [weak self] in
-            self?.callbacks.onBeautify()
+        let moreTitle = L10n.t("More Tools (Spotlight / Ruler / QR / Studio)", zh: "更多工具（聚光灯 / 标尺 / 二维码 / 美化）")
+        let moreBtn = makeIconButton(symbol: "ellipsis", tooltip: moreTitle, tint: .white) { [weak self] in
+            self?.showMoreToolsMenu()
         }
-        stack.addArrangedSubview(beautifyBtn)
+        moreBtn.setAccessibilityLabel(moreTitle)
+        moreToolsButton = moreBtn
+        stack.addArrangedSubview(moreBtn)
 
         stack.addArrangedSubview(makeDivider())
 
@@ -443,14 +432,27 @@ final class CaptureToolbarView: NSView {
             fillToggleButton = toggle
             stack.addArrangedSubview(toggle)
         } else if selectedTool == .mosaic {
-            for (index, style) in quickMosaicStyles.enumerated() {
+            var insertIndex = 0
+            if let onAutoRedact = callbacks.onAutoRedact {
+                let redactTip = L10n.t("Auto Redact Sensitive Info (X)", zh: "一键自动打码 (X)")
+                let redactBtn = makeIconButton(symbol: "eye.slash.fill", tooltip: redactTip, tint: .systemYellow, side: 32) {
+                    onAutoRedact()
+                }
+                redactBtn.setAccessibilityLabel(redactTip)
+                stack.insertArrangedSubview(redactBtn, at: insertIndex)
+                insertIndex += 1
+                stack.insertArrangedSubview(makeDivider(height: 18), at: insertIndex)
+                insertIndex += 1
+            }
+            for style in quickMosaicStyles {
                 let button = makeIconButton(symbol: "checkerboard.rectangle", tooltip: style.label, tint: .white, side: 34) { [weak self] in
                     self?.chooseMosaicStyle(style)
                 }
                 button.setAccessibilityLabel(style.label)
                 button.image = Self.mosaicSwatch(style)
                 mosaicButtons[style] = button
-                stack.insertArrangedSubview(button, at: index)
+                stack.insertArrangedSubview(button, at: insertIndex)
+                insertIndex += 1
             }
             let title = L10n.t("More stickers", zh: "更多贴纸")
             let more = makeIconButton(symbol: "ellipsis", tooltip: title, tint: .white, side: 34) { [weak self] in
@@ -458,8 +460,9 @@ final class CaptureToolbarView: NSView {
             }
             more.setAccessibilityLabel(title)
             moreMosaicButton = more
-            stack.insertArrangedSubview(more, at: quickMosaicStyles.count)
-            stack.insertArrangedSubview(makeDivider(height: 18), at: quickMosaicStyles.count + 1)
+            stack.insertArrangedSubview(more, at: insertIndex)
+            insertIndex += 1
+            stack.insertArrangedSubview(makeDivider(height: 18), at: insertIndex)
         }
 
         if selectedTool != .mosaic && selectedTool != .eraser {
@@ -641,6 +644,42 @@ final class CaptureToolbarView: NSView {
         callbacks.onSelectTool(next)
     }
 
+    private func showMoreToolsMenu() {
+        guard let anchor = moreToolsButton else { return }
+        hideHoverTip()
+        let menu = NSMenu()
+        let spotlight = NSMenuItem(title: L10n.t("Spotlight (9)", zh: "聚光灯聚焦 (9)"), action: #selector(handleMoreSpotlight), keyEquivalent: "")
+        spotlight.image = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)
+        spotlight.state = selectedTool == .spotlight ? .on : .off
+        spotlight.target = self
+        menu.addItem(spotlight)
+
+        let ruler = NSMenuItem(title: L10n.t("Pixel Ruler (M)", zh: "像素标尺 (M)"), action: #selector(handleMoreRuler), keyEquivalent: "")
+        ruler.image = NSImage(systemSymbolName: "ruler", accessibilityDescription: nil)
+        ruler.state = selectedTool == .ruler ? .on : .off
+        ruler.target = self
+        menu.addItem(ruler)
+
+        menu.addItem(.separator())
+
+        let qr = NSMenuItem(title: L10n.t("Scan QR Code (Q)", zh: "识别二维码 / 条形码 (Q)"), action: #selector(handleMoreQRCode), keyEquivalent: "")
+        qr.image = NSImage(systemSymbolName: "qrcode.viewfinder", accessibilityDescription: nil)
+        qr.target = self
+        menu.addItem(qr)
+
+        let beautify = NSMenuItem(title: L10n.t("Screenshot Studio (B)", zh: "截图美化与水印 (B)"), action: #selector(handleMoreBeautify), keyEquivalent: "")
+        beautify.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        beautify.target = self
+        menu.addItem(beautify)
+
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
+    }
+
+    @objc private func handleMoreSpotlight() { toggleTool(.spotlight) }
+    @objc private func handleMoreRuler() { toggleTool(.ruler) }
+    @objc private func handleMoreQRCode() { callbacks.onQRCode() }
+    @objc private func handleMoreBeautify() { callbacks.onBeautify() }
+
     private func shapeSymbol(for tool: AnnotationTool) -> String {
         tool == .ellipse ? "circle" : "rectangle"
     }
@@ -656,6 +695,9 @@ final class CaptureToolbarView: NSView {
                 button.setAccessibilityLabel(label)
             }
             updateToolHighlight(button, selected: tool == selectedTool || (tool == .rectangle && selectedTool == .ellipse))
+        }
+        if let moreBtn = moreToolsButton {
+            updateToolHighlight(moreBtn, selected: selectedTool == .spotlight || selectedTool == .ruler)
         }
     }
 
