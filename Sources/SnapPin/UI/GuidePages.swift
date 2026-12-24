@@ -218,6 +218,8 @@
   extension NativeGuide {
     func setupBook() {
       let settings = AppSettings.shared
+      for action in HotKeyAction.allCases { settings.setHotKey(nil, for: action) }
+      settings.setHotKey(.defaultCapture, for: .capture)
       settings.updateConfig(
         .init(
           baseURL: "https://example.invalid/v1", apiKey: "demo-only", model: "demo-vision",
@@ -614,6 +616,10 @@
       let rect = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
       let controller = PinWindowController(cgImage: image, initialFrame: rect) { [weak self] _ in
         self?.pinned = nil
+        if self?.player.routing == true {
+          Book.open("menu")
+          return
+        }
         DispatchQueue.main.async {
           if self?.model.page == "pin", self?.pinned == nil { self?.exitPage() }
         }
@@ -625,7 +631,7 @@
         controller.setPinVisible(true)
         controller.refreshActions()
       }
-      model.note = "将鼠标移到贴图上试用浮动操作条，右键打开完整菜单。打开左上角菜单栏可隐藏、恢复或关闭示例贴图。"
+      model.note = "鼠标移到贴图上，下方显示工具条和「关闭贴图」。角内拖动缩放，角外拖动旋转。划词松手后可拆词。"
     }
     func showScroll(_ image: CGImage) {
       let state = ScrollControlPanelState()
@@ -789,10 +795,9 @@
       Book.hit("update." + String(sender.tag))
       Book.notice()
     }
-    func verifyPages(_ n: Int) {
-      let ids = Book.ids
+    func verifyPages(_ ids: [String], at n: Int = 0) {
       guard n < ids.count else {
-        precondition(Set(ids) == Set(model.pages.keys))
+        if ids == Book.ids { precondition(Set(ids) == Set(model.pages.keys)) }
         previousPages.removeAll()
         sendEscape(repeatKey: true)
         precondition(window.isVisible)
@@ -800,8 +805,8 @@
         precondition(!window.isVisible)
         print(
           "PASS native pages", ids.count, "controls",
-          model.pages.values.reduce(0) { $0 + $1.rows.count })
-        print("PASS Escape on every native guide page, nested previews, key repeat and guide close")
+          ids.reduce(0) { $0 + model.pages[$1]!.rows.count })
+        print("PASS Escape on selected native guide pages, key repeat and guide close")
         NSApp.terminate(nil)
         return
       }
@@ -867,7 +872,7 @@
         self.sendEscape(to: id == "pin" ? self.pinned?.window : nil)
         DispatchQueue.main.async {
           precondition(self.model.page == backPage, "Escape should exit " + id)
-          self.verifyPages(n + 1)
+          self.verifyPages(ids, at: n + 1)
         }
       }
     }

@@ -11,7 +11,7 @@ const groups = {
 let id = "capture",
   index = 0,
   trail = [],
-  state = {},
+  state = { keys0: defaultCaptureShortcut },
   timer,
   countdown = false,
   cancelDrawing,
@@ -179,6 +179,9 @@ document.addEventListener("keydown", (event) => {
     say("已取消本次绘制");
   } else if (id === "recent" && recentExpanded) {
     act(0);
+  } else if (id === "pin" && $("pin-text-demo")?.querySelector("select")) {
+    pinTextDemo();
+    $("pin-text-demo").querySelector("button").focus();
   } else {
     leavePage();
   }
@@ -633,8 +636,11 @@ function scene() {
   let art =
       '<canvas width="900" height="450" id="art" aria-label="湖区行程示例图"></canvas>',
     s = "";
-  if (["capture", "region", "edit", "pin", "quick", "beauty"].includes(id))
+  if (["capture", "region", "edit", "quick", "beauty"].includes(id))
     s = art;
+  if (id === "pin") s = '<div id="pin-stage">' + art + '</div>' +
+    '<div id="pin-rail" role="toolbar" aria-label="贴图操作"></div>' +
+    '<section id="pin-text-demo" aria-label="划词交互示例" hidden></section>';
   if (id === "ocr")
     s =
       (val(0) === "隐藏" ? "" : art) +
@@ -701,7 +707,11 @@ function scene() {
   if (id === "size")
     for (let key of ["w", "h"]) $(key).oninput = () => ratio(key);
   if (id === "rules" && !state.rules2) rules(false);
-  if (id === "pin") dragPin();
+  if (id === "pin") {
+    dragPin();
+    renderPinRail();
+    $("pin-text-demo").hidden = true;
+  }
   if (id === "rules")
     $("scene").querySelector("input").onfocus = () => explain(id, 12);
   $("scene").onfocusin = id === "size" ? () => explain(id, 0) : null;
@@ -790,19 +800,205 @@ function table(v) {
           .join("\n")
           .replaceAll("@", v === "CSV" ? "," : "\t");
 }
+function renderPinRail(selection = false) {
+  const rail = $("pin-rail");
+  const shortcuts = selection
+    ? [["复制", "copy"], ["拆词", 19], ["翻译", 1], ["退出划词", "exit"]]
+    : [["划词", 0], ["翻译", 1], ["标注", 2]];
+  rail.replaceChildren(...[...shortcuts, ["关闭贴图", 18]].map(([label, action]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action === 18 ? "× " + label : label;
+    if (action === 18) button.setAttribute("aria-label", label);
+    button.onclick = () => {
+      if (action === "exit") {
+        $("pin-text-demo").hidden = true;
+        renderPinRail();
+        say("已退出划词");
+      } else if (action === "copy") {
+        say("已模拟复制选中文字");
+      } else {
+        act(action);
+      }
+    };
+    return button;
+  }));
+}
+function pinTextDemo(split = false) {
+  const section = $("pin-text-demo");
+  const label = "Lakeside walk and Forest trail";
+  const splitRow = pages.pin.actions.findIndex(([, , , action]) => action === "pinSplit");
+  section.hidden = false;
+  renderPinRail(true);
+  if (!split) {
+    section.innerHTML = '<p><mark>' + label + '</mark></p>';
+    return;
+  }
+
+  section.innerHTML = '<div class="pin-panel-heading"><strong>拆词</strong><button type="button" data-close-split aria-label="关闭拆词面板">× 关闭</button></div>' +
+    '<label>拆分粒度 <select><option>按词</option><option>按字</option></select></label>' +
+    '<div class="pin-tokens" style="display:flex;gap:4px;flex-wrap:wrap;margin-block:8px"></div>' +
+    '<output aria-live="polite">点选要保留的字词</output> <button type="button" data-copy-split disabled>复制</button>';
+  const group = section.querySelector(".pin-tokens");
+  const output = section.querySelector("output");
+  const copy = section.querySelector("[data-copy-split]");
+  section.querySelector("[data-close-split]").onclick = () => {
+    pinTextDemo();
+    explain("pin", splitRow);
+    say("已关闭拆词面板，保留贴图与原选区");
+  };
+  const picker = section.querySelector("select");
+  let result = "";
+  const render = () => {
+    const byCharacter = picker.selectedIndex === 1;
+    const items = [...label.matchAll(byCharacter ? /\S/gu : /\S+/gu)];
+    group.replaceChildren(...items.map((item, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = item[0];
+      button.setAttribute("aria-pressed", "false");
+      button.onclick = () => {
+        const active = button.getAttribute("aria-pressed") === "true";
+        button.setAttribute("aria-pressed", String(!active));
+        button.style.background = active ? "" : "#1759a6";
+        button.style.color = active ? "" : "white";
+        const selected = items.filter((_, n) => group.children[n].getAttribute("aria-pressed") === "true");
+        result = selected.reduce((text, match, n) => {
+          const previous = selected[n - 1];
+          const gap = previous ? label.slice(previous.index + previous[0].length, match.index) : "";
+          return text + (/\s/.test(gap) ? " " : "") + match[0];
+        }, "");
+        output.textContent = result || "点选要保留的字词";
+        copy.disabled = !result;
+      };
+      return button;
+    }));
+    result = "";
+    output.textContent = "点选要保留的字词";
+    copy.disabled = true;
+  };
+  picker.onchange = render;
+  copy.onclick = () => {
+    say("示例复制结果 · " + result);
+    pinTextDemo();
+  };
+  render();
+}
+
 function dragPin() {
-  let el = $("art"),
-    p;
-  el.style.cursor = "move";
-  el.onpointerdown = (e) => {
-    el.setPointerCapture(e.pointerId);
-    p = [e.clientX, e.clientY];
+  const el = $("art"), stage = $("pin-stage");
+  let drag;
+  let offset = { x: 0, y: 0 };
+  const getGeometry = () => {
+    const rect = el.getBoundingClientRect();
+    const scale = parseInt(val(9, "100"), 10);
+    return {
+      angle: Number(val(11, 0)) * Math.PI / 180,
+      scale,
+      halfWidth: el.offsetWidth * scale / 200,
+      halfHeight: el.offsetHeight * scale / 200,
+      cx: rect.left + rect.width / 2,
+      cy: rect.top + rect.height / 2,
+    };
   };
-  el.onpointermove = (e) => {
-    if (p)
-      el.style.translate = e.clientX - p[0] + "px " + (e.clientY - p[1]) + "px";
+  const rotate = (p, angle) => ({
+    x: p.x * Math.cos(angle) - p.y * Math.sin(angle),
+    y: p.x * Math.sin(angle) + p.y * Math.cos(angle),
+  });
+  const direction = (event, g) => {
+    if (val(14) === "折叠") return { x: 0, y: 0, action: "move" };
+    const p = rotate({ x: event.clientX - g.cx, y: event.clientY - g.cy }, -g.angle);
+    const dx = g.halfWidth - Math.abs(p.x), dy = g.halfHeight - Math.abs(p.y);
+    if (dx < 0 || dy < 0) {
+      return { action: Math.abs(dx) <= 17 && Math.abs(dy) <= 17 ? "rotate" : "none" };
+    }
+    const edge = Math.min(14, g.halfWidth / 2, g.halfHeight / 2);
+    const x = dx <= edge ? Math.sign(p.x) : 0;
+    const y = dy <= edge ? Math.sign(p.y) : 0;
+    return { x, y, action: x || y ? "resize" : "move" };
   };
-  el.onpointerup = () => (p = null);
+  const positions = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"];
+  const cursorArt = document.createElement("canvas");
+  cursorArt.width = cursorArt.height = 24;
+  const ctx = cursorArt.getContext("2d");
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.arc(12, 12, 7, -Math.PI / 2, Math.PI * 1.15);
+  ctx.moveTo(4.5, 10.5);
+  ctx.lineTo(6, 15.2);
+  ctx.lineTo(11, 13.7);
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = "black";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const rotateCursor = 'url("' + cursorArt.toDataURL() + '") 12 12, grab';
+  const cursorFor = ({ x, y, action }, g) => {
+    if (action === "rotate") return rotateCursor;
+    if (action === "none") return "default";
+    if (action === "move") return "move";
+    const octant = Math.round((Math.atan2(y, x) + g.angle) / (Math.PI / 4));
+    return positions[(octant % 4 + 4) % 4];
+  };
+  const pointerStyle = (cursor) => {
+    stage.style.cursor = cursor;
+    el.style.cursor = cursor;
+  };
+  el.tabIndex = 0;
+  pointerStyle("default");
+  el.onkeydown = (event) => {
+    if (event.key.toLowerCase() === "r" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      act(11);
+    }
+  };
+  stage.onpointerdown = (event) => {
+    if (event.button !== 0) return;
+    const g = getGeometry();
+    const edge = direction(event, g);
+    if (edge.action === "none") return;
+    stage.setPointerCapture(event.pointerId);
+    drag = { ...g, edge, offset, x: event.clientX, y: event.clientY };
+  };
+  stage.onpointermove = (event) => {
+    if (!drag) {
+      const g = getGeometry();
+      pointerStyle(cursorFor(direction(event, g), g));
+      return;
+    }
+    const { x, y, action } = drag.edge;
+    const delta = { x: event.clientX - drag.x, y: event.clientY - drag.y };
+    if (action === "rotate") {
+      const start = Math.atan2(drag.y - drag.cy, drag.x - drag.cx);
+      const end = Math.atan2(event.clientY - drag.cy, event.clientX - drag.cx);
+      state.pin11 = (Math.round((drag.angle + end - start) * 180 / Math.PI) % 360 + 360) % 360;
+      decorate();
+    } else if (action === "resize") {
+      const local = rotate(delta, -drag.angle);
+      const vx = x * drag.halfWidth * 2, vy = y * drag.halfHeight * 2;
+      const projected = 1 + (local.x * vx + local.y * vy) / (vx * vx + vy * vy);
+      const percent = Math.min(800, Math.max(10, Math.round(drag.scale * projected)));
+      const growth = percent / drag.scale - 1;
+      const shift = rotate({ x: x * drag.halfWidth * growth, y: y * drag.halfHeight * growth }, drag.angle);
+      state.pin9 = percent + "%";
+      offset = { x: drag.offset.x + shift.x, y: drag.offset.y + shift.y };
+      decorate();
+    } else {
+      offset = { x: drag.offset.x + delta.x, y: drag.offset.y + delta.y };
+    }
+    el.style.translate = offset.x + "px " + offset.y + "px";
+  };
+  stage.onpointerup = stage.onpointercancel = (event) => {
+    const action = drag?.edge.action;
+    drag = null;
+    const g = getGeometry();
+    pointerStyle(cursorFor(direction(event, g), g));
+    if (action === "resize" || action === "rotate") {
+      controls();
+      say(action === "resize" ? "贴图缩放到 " + val(9) : "贴图旋转到 " + val(11) + "°");
+    }
+  };
 }
 function decorate() {
   if (id === "pin") {
@@ -924,6 +1120,15 @@ function act(i) {
   if (d[0] === "=") say(d.slice(1));
   else
     switch (d) {
+      case "pinSelect":
+        pinTextDemo();
+        break;
+      case "pinSplit":
+        pinTextDemo(true);
+        break;
+      case "pinRotate":
+        state.pin11 = (Number(val(11, 0)) + 90) % 360;
+        break;
       case "exportControl": {
         const target = $("export-" + i);
         const options = $("export-options");
@@ -1114,7 +1319,7 @@ function act(i) {
                 (e.altKey ? "⌥" : "") +
                 (e.ctrlKey ? "⌃" : "") +
                 (e.shiftKey ? "⇧" : "") +
-                e.key;
+                (/^Digit[0-9]$/.test(e.code) ? e.code.slice(-1) : e.key.toUpperCase());
             else say("普通键需搭配修饰键");
             controls();
           } else {

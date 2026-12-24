@@ -476,6 +476,51 @@
     #art {
       margin: auto;
     }
+    #pin-stage {
+      display: grid;
+      place-items: center;
+      height: min(41vh, 360px);
+      overflow: hidden;
+    }
+    #pin-stage canvas {
+      width: min(72%, 32vh, 300px);
+      margin: 0;
+    }
+    #pin-rail, .pin-panel-heading {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    #pin-rail {
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 5px;
+      border-radius: 10px;
+      background: #f9fbfb;
+      box-shadow: 0 2px 8px #17322724;
+    }
+    #pin-rail button {
+      min-height: 27px;
+      font-size: 12px;
+    }
+    #pin-rail button:last-child {
+      color: #a52632;
+      margin-left: 4px;
+    }
+    .pin-panel-heading {
+      justify-content: space-between;
+      margin-block-end: 6px;
+    }
+    #pin-text-demo:not([hidden]) {
+      padding: 12px;
+      margin: 8px auto 0;
+      max-width: 382px;
+      border-radius: 10px;
+      background: #f9fbfb;
+      text-align: left;
+    }
     #tiles img {
       min-width: 0;
     }

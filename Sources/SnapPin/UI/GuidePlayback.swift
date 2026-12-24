@@ -28,7 +28,7 @@
       case "menu": return ["开始截屏", "最近截图", "打开偏好设置"]
       case "more": return ["打开图片编辑", "连续截图与拼图", "无痕模式", "检查更新"]
       case "quick": return ["补充标注", "提取文字", "翻译原图", "置顶与保存"]
-      case "pin": return ["翻转与透明度", "缩放与折叠", "继续标注", "识别表格", "美化贴图"]
+      case "pin": return ["翻转与透明度", "缩放与折叠", "继续标注", "识别表格", "美化贴图", "角外旋转与角内缩放", "划词后拆词提取", "从工具条关闭贴图"]
       case "region": return ["框选与调整", "全屏与取色"]
       case "beauty": return ["背景与边框", "添加水印", "保存成品"]
       case "history": return ["多选拼图", "继续编辑", "重新贴图", "美化与另存"]
@@ -50,6 +50,7 @@
     }
     static func row(_ id: String, _ choice: Int) -> Int {
       if id == "beauty" { return choice == 1 ? 6 : 0 }
+      if id == "pin", choice == 6 { return 19 }
       if choice == 10 { return 0 }
       return id == "edit" && choice == 11 ? 10 : choice
     }
@@ -690,16 +691,12 @@
 
 #if NATIVE_GUIDE
   extension GuidePlayer {
-    func verifyTours() async {
+    func verifyTours(pages: [String]?) async {
       testing = true
       var failures = [String]()
       let path = URL(fileURLWithPath: CommandLine.arguments.last!)
-      for id in ["capture", "edit"] + Book.ids.filter({ $0 != "capture" && $0 != "edit" }) {
-        if let subset = ProcessInfo.processInfo.environment["GUIDE_TEST_PAGES"],
-          !subset.split(separator: ",").contains(Substring(id))
-        {
-          continue
-        }
+      let orderedPages = ["capture", "edit"] + Book.ids.filter { $0 != "capture" && $0 != "edit" }
+      for id in orderedPages where pages?.contains(id) ?? true {
         host.showPage(id)
         cursor.frame = host.stage.bounds
         host.stage.addSubview(cursor)
@@ -766,6 +763,14 @@
           clearResult()
         }
       }
+      if pages == nil { failures.append(contentsOf: await verifySharedPlayback()) }
+      print("Tour failures", failures)
+      fflush(stdout)
+      exit(failures.isEmpty ? 0 : 1)
+    }
+
+    private func verifySharedPlayback() async -> [String] {
+      var failures = [String]()
       host.showPage("capture")
       // Check the frame before the next iteration resets the demo document.
       var sizes = [Int]()
@@ -810,9 +815,7 @@
       didFinishRound = nil
       stop()
       print("Verified playlist", arrivals)
-      print("Tour failures", failures)
-      fflush(stdout)
-      exit(failures.isEmpty ? 0 : 1)
+      return failures
     }
   }
 #endif

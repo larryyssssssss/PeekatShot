@@ -4,6 +4,86 @@ import XCTest
 @testable import SnapPinCore
 
 final class CaptureInteractionTests: XCTestCase {
+    func testSplitTextKeepsSourceOrderPunctuationAndWhitespace() throws {
+        let text = "Lakeside walk  and Forest trail.\n湖边，散步 👩‍💻"
+        let words = PinTextBreakdown(text, byCharacter: false)
+        let tokens = words.ranges.map { String(text[$0]) }
+        let lakeside = try XCTUnwrap(tokens.firstIndex(of: "Lakeside"))
+        let forest = try XCTUnwrap(tokens.firstIndex(of: "Forest"))
+        let emoji = try XCTUnwrap(tokens.firstIndex(of: "👩‍💻"))
+        XCTAssertEqual(words.selection([forest, lakeside]), "Lakeside Forest")
+        XCTAssertEqual(words.selection([lakeside, emoji]), "Lakeside\n👩‍💻")
+        XCTAssertEqual(words.selection(Set(tokens.indices)), text)
+
+        let characters = PinTextBreakdown(text, byCharacter: true)
+        let glyphs = characters.ranges.map { String(text[$0]) }
+        XCTAssertEqual(glyphs.last, "👩‍💻")
+        XCTAssertEqual(characters.selection(Set(glyphs.indices)), text)
+    }
+
+    func testPinCornerResizeUsesBothAxesAndKeepsOppositeCorner() throws {
+        let frame = CGRect(x: 100, y: 120, width: 200, height: 100)
+        let bounds = CGRect(origin: .zero, size: frame.size)
+        XCTAssertEqual(PinResizeZone.hit(at: CGPoint(x: 3, y: 97), in: bounds), .topLeft)
+        XCTAssertEqual(PinResizeZone.hit(at: CGPoint(x: 197, y: 3), in: bounds), .bottomRight)
+        XCTAssertNil(PinResizeZone.hit(at: CGPoint(x: 100, y: 50), in: bounds))
+
+        let zone = try XCTUnwrap(PinResizeZone.hit(at: CGPoint(x: 197, y: 97), in: bounds))
+        let taller = zone.resized(frame, by: CGPoint(x: 0, y: 50))
+        XCTAssertGreaterThan(taller.height, frame.height)
+        XCTAssertEqual(taller.width / taller.height, 2, accuracy: 0.001)
+        XCTAssertEqual(taller.origin, frame.origin)
+
+        let rotated = CGRect(x: 150, y: 70, width: 100, height: 200)
+        let smaller = PinResizeZone.bottomLeft.resized(rotated, by: CGPoint(x: 600, y: 600))
+        XCTAssertEqual(smaller.width, 48, accuracy: 0.001)
+        XCTAssertEqual(smaller.height, 96, accuracy: 0.001)
+        XCTAssertEqual(smaller.maxX, rotated.maxX, accuracy: 0.001)
+        XCTAssertEqual(smaller.maxY, rotated.maxY, accuracy: 0.001)
+    }
+
+    func testPinGeometrySeparatesRotationAndResizeAtEachCorner() {
+        let pin = PinGeometry(size: CGSize(width: 200, height: 100))
+        for x: CGFloat in [-1, 1] {
+            for y: CGFloat in [-1, 1] {
+                let inside = CGPoint(x: x * 97, y: y * 47)
+                let outside = CGPoint(x: x * 108, y: y * 57)
+                XCTAssertNotNil(PinResizeZone.hit(at: inside, in: pin.imageRect))
+                XCTAssertFalse(pin.isRotationZone(inside))
+                XCTAssertTrue(pin.isRotationZone(outside))
+            }
+        }
+        XCTAssertFalse(pin.isRotationZone(CGPoint(x: 0, y: 58)))
+        let start = CGPoint(x: 108, y: 58)
+        let target = start.applying(CGAffineTransform(rotationAngle: .pi / 5))
+        XCTAssertEqual(pin.rotating(from: start, to: target), .pi / 5, accuracy: 0.0001)
+
+        let rotated = PinGeometry(size: pin.size, angle: .pi / 5)
+        let center = CGPoint(x: 400, y: 300)
+        XCTAssertEqual(rotated.windowFrame(center: center).midX, center.x, accuracy: 0.0001)
+        XCTAssertEqual(rotated.windowFrame(center: center).midY, center.y, accuracy: 0.0001)
+        XCTAssertTrue(rotated.isRotationZone(rotated.local(rotated.screen(start))))
+    }
+
+    @MainActor
+    func testPinRotationRasterKeepsTransparentCornersAndQuarterTurnDimensions() throws {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8,
+                                         bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(NSColor.systemBlue.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        let source = try XCTUnwrap(ctx.makeImage())
+        let quarter = try XCTUnwrap(PinWindowController.rasterize(source, angle: -.pi / 2))
+        XCTAssertEqual(quarter.width, 20)
+        XCTAssertEqual(quarter.height, 40)
+        let free = try XCTUnwrap(PinWindowController.rasterize(source, angle: .pi / 4))
+        XCTAssertEqual(free.width, 43)
+        XCTAssertEqual(free.height, 43)
+        let pixels = NSBitmapImageRep(cgImage: free)
+        XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: 0, y: 0)).alphaComponent, 0, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: 21, y: 21)).alphaComponent, 1, accuracy: 0.01)
+    }
+
     func testPageSectionsSeparateMessageReplyAndChangesCard() {
         let message = CGRect(x: 320, y: 90, width: 570, height: 105)
         let changes = CGRect(x: 103, y: 445, width: 786, height: 205)
@@ -186,6 +266,10 @@ final class CaptureInteractionTests: XCTestCase {
         XCTAssertGreaterThan(above.minY, low.maxY)
         XCTAssertTrue(screen.contains(above))
         XCTAssertNil(PinWindowController.actionsFrame(size: bar, outside: screen, within: screen))
+        let overlay = try XCTUnwrap(PinWindowController.actionsOverlayFrame(size: bar, over: screen, within: screen))
+        XCTAssertTrue(screen.contains(overlay))
+        XCTAssertEqual(overlay.midX, screen.midX)
+        XCTAssertNil(PinWindowController.actionsOverlayFrame(size: bar, over: screen.offsetBy(dx: 900, dy: 0), within: screen))
     }
 
     func testMultilineHighlightUsesTextOrderAndOneUndo() throws {

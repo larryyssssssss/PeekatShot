@@ -66,8 +66,52 @@ enum OCRService {
         }
     }
 
-    /// 返回带归一化左上角坐标（0...1）的文字块数组，供「贴图内直接划词」与「表格识别」使用
+    /// 返回带归一化左上角坐标（0...1）的文字块数组。
     static func recognizeTextBoxes(in cgImage: CGImage, accurate: Bool = true) async throws -> [OCRTextBox] {
+        try await recognizeRegions(in: cgImage, accurate: accurate) { observations in
+            observations.compactMap { observation in
+                guard let candidate = observation.topCandidates(1).first, !candidate.string.isEmpty else { return nil }
+                return OCRTextBox(text: candidate.string, normalizedRect: topLeftRect(observation.boundingBox))
+            }
+        }
+    }
+
+    static func recognizeSelectionRegions(in cgImage: CGImage) async throws -> [PinTextRegion] {
+        try await recognizeRegions(in: cgImage, accurate: true) { observations in
+            observations.enumerated().flatMap { line, observation -> [PinTextRegion] in
+                guard let candidate = observation.topCandidates(1).first, !candidate.string.isEmpty else { return [] }
+                let text = candidate.string
+                let ranges = text.ranges(of: #/\S+/#)
+                var regions: [PinTextRegion] = []
+                var end = text.startIndex
+                var previousBox: CGRect?
+                for range in ranges {
+                    guard let box = try? candidate.boundingBox(for: range)?.boundingBox,
+                          !box.isEmpty, previousBox.map({ box.midX > $0.midX }) ?? true else {
+                        break
+                    }
+                    regions.append(PinTextRegion(text: String(text[range]), line: line,
+                                                 separator: String(text[end..<range.lowerBound]),
+                                                 normalizedRect: topLeftRect(box)))
+                    previousBox = box
+                    end = range.upperBound
+                }
+                if !regions.isEmpty, regions.count == ranges.count { return regions }
+                return [PinTextRegion(text: text, line: line, separator: "",
+                                      normalizedRect: topLeftRect(observation.boundingBox))]
+            }
+        }
+    }
+
+    private static func topLeftRect(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    private static func recognizeRegions<Result: Sendable>(
+        in cgImage: CGImage,
+        accurate: Bool,
+        map: @escaping @Sendable ([VNRecognizedTextObservation]) -> Result
+    ) async throws -> Result {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
@@ -79,19 +123,7 @@ enum OCRService {
                 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
                 do {
                     try handler.perform([request])
-                    let sorted = Self.sortObservations(request.results ?? [])
-                    let boxes: [OCRTextBox] = sorted.compactMap { obs in
-                        guard let str = obs.topCandidates(1).first?.string, !str.isEmpty else { return nil }
-                        let vb = obs.boundingBox // Vision: bottom-left origin
-                        let topLeftRect = CGRect(
-                            x: vb.minX,
-                            y: 1.0 - vb.maxY,
-                            width: vb.width,
-                            height: vb.height
-                        )
-                        return OCRTextBox(text: str, normalizedRect: topLeftRect)
-                    }
-                    continuation.resume(returning: boxes)
+                    continuation.resume(returning: map(sortObservations(request.results ?? [])))
                 } catch {
                     continuation.resume(throwing: OCRError.recognitionFailed(error.localizedDescription))
                 }

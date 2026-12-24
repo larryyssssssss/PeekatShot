@@ -26,7 +26,7 @@ For longer content, capture while scrolling and inspect the joins. Record a sele
 
 ![Pinned image with a blue border and controls for selecting text, translating, and marking it up](docs/images/en/pin.webp)
 
-Keep a screenshot, text note, or color card floating above other windows while you work. Resize, zoom, adjust opacity, rotate, flip, or annotate it again.
+Keep a screenshot, text note, or color card above other windows. Drag inside a corner to resize or just outside a corner to rotate. Hover over the pin for text selection, translation, annotation, and Close Pin.
 
 ## Read, translate, and ask
 

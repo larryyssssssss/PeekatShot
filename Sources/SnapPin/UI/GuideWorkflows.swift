@@ -40,7 +40,7 @@
   }
 
   extension GuidePlayer {
-    func anchor(_ key: String, at index: Int = 0) -> TourAnchor.Anchor? {
+    func anchor(_ key: String, at index: Int = 0, in root: NSView? = nil) -> TourAnchor.Anchor? {
       var list = [TourAnchor.Anchor]()
       func collect(_ view: NSView) {
         if let v = view as? TourAnchor.Anchor, v.key == key, v.action != nil,
@@ -50,8 +50,9 @@
         }
         for child in view.subviews { collect(child) }
       }
-      target.layoutSubtreeIfNeeded()
-      collect(target)
+      let container = root ?? target
+      container.layoutSubtreeIfNeeded()
+      collect(container)
       list.sort {
         let a = $0.convert($0.bounds, to: nil)
         let b = $1.convert($1.bounds, to: nil)
@@ -355,6 +356,96 @@
         pin.adjustZoom(delta: 1)
         try await wait(1)
         pin.adjustZoom(delta: -1)
+      case 5:
+        guard let panel = pin.window else { throw TourError.missingControl("贴图浮窗") }
+        cursor.isHidden = false
+        func pinPoint(_ offset: CGPoint) -> CGPoint {
+          CGPoint(x: view.bounds.midX + offset.x, y: view.bounds.midY + offset.y)
+        }
+        func stagePoint(_ point: CGPoint) -> CGPoint {
+          let screenPoint = panel.convertPoint(toScreen: view.convert(point, to: nil))
+          return host.stage.convert(host.window.convertPoint(fromScreen: screenPoint), from: nil)
+        }
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+          guard let event = NSEvent.mouseEvent(
+            with: type, location: view.convert(point, to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+          else { throw TourError.missingControl("贴图拖拽") }
+          return event
+        }
+        func gesture(from start: CGPoint, to end: CGPoint) throws {
+          view.mouseDown(with: try mouse(.leftMouseDown, at: start))
+          view.mouseDragged(with: try mouse(.leftMouseDragged, at: end))
+          view.mouseUp(with: try mouse(.leftMouseUp, at: end))
+        }
+        let initial = pin.geometry
+        let corner = CGPoint(x: initial.imageRect.maxX + 8, y: initial.imageRect.maxY + 8)
+        let start = pinPoint(initial.screen(corner))
+        let quarter: CGFloat = -.pi / 4
+        let end = pinPoint(initial.screen(corner.applying(CGAffineTransform(rotationAngle: quarter))))
+        say("在右上角外侧拖动，贴图随鼠标旋转", 11)
+        try await move(stagePoint(start), in: host.stage)
+        try gesture(from: start, to: end)
+        let rotated = pin.geometry
+        guard abs(rotated.angle - initial.angle - quarter) < 0.02, rotated.size == initial.size else {
+          throw TourError.missingControl("贴图旋转结果")
+        }
+        try await wait(0.55)
+        let edge = CGPoint(x: rotated.imageRect.maxX - 5, y: rotated.imageRect.maxY - 5)
+        let larger = CGPoint(x: edge.x + rotated.size.width * 0.2, y: edge.y + rotated.size.height * 0.2)
+        let resizeStart = pinPoint(rotated.screen(edge))
+        say("回到角内拖动，按当前角度等比缩放", 9)
+        try await move(stagePoint(resizeStart), in: host.stage)
+        try gesture(from: resizeStart, to: pinPoint(rotated.screen(larger)))
+        let resized = pin.geometry
+        guard resized.size.width > rotated.size.width, resized.angle == rotated.angle,
+              abs(resized.size.width / resized.size.height - rotated.size.width / rotated.size.height) < 0.02
+        else { throw TourError.missingControl("旋转后的等比缩放结果") }
+        try await wait(1)
+      case 6:
+        try await menuItem(m, "menuToggleTextSelect", in: view, "开启划词，在原图上选择文字")
+        for _ in 0..<50 where !pin.tourTextReady {
+          if testing { try await Task.sleep(for: .milliseconds(100)) }
+          else { try await wait(0.1) }
+        }
+        guard pin.tourTextReady, let panel = pin.window,
+          let select = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, characters: "a", charactersIgnoringModifiers: "a",
+            isARepeat: false, keyCode: 0)
+        else { throw TourError.missingControl("贴图文字图层") }
+        view.keyDown(with: select)
+        let splitButton = pin.tourSplitButton
+        guard let splitButton, splitButton.window != nil else { throw TourError.missingControl("拆词") }
+        say("选区工具条出现后点「拆词」", 19)
+        try await pulse { splitButton.performClick(nil) }
+        guard let splitView = pin.tourSplitView else { throw TourError.missingControl("拆词面板") }
+        splitView.layoutSubtreeIfNeeded()
+        say("按词或按字点选，预览后复制或翻译", 19)
+        try await wait(1.8)
+        guard let close = anchor("pin.23", in: splitView)?.action else {
+          throw TourError.missingControl("拆词面板的关闭入口")
+        }
+        say("点拆词面板右上角的「关闭」", 23)
+        try await pulse(close)
+        guard pin.tourSplitView == nil, pin.tourTextReady else { throw TourError.missingControl("返回原图选区") }
+        pin.setTextSelectionMode(false)
+        say("退出划词后可继续拖动贴图", 22)
+      case 7:
+        pin.refreshActions()
+        guard let close = pin.tourCloseButton, let toolbar = close.window, let panel = pin.window else {
+          throw TourError.missingControl("关闭贴图")
+        }
+        cursor.isHidden = false
+        let center = close.convert(CGPoint(x: close.bounds.midX, y: close.bounds.midY), to: nil)
+        let point = host.window.convertPoint(fromScreen: toolbar.convertPoint(toScreen: center))
+        say("点工具条右端的「关闭贴图」", 18)
+        try await move(host.stage.convert(point, from: nil), in: host.stage)
+        try await pulse { close.performClick(nil) }
+        guard !panel.isVisible else { throw TourError.missingControl("贴图关闭结果") }
+        try await follow("menu")
       default:
         let (sel, page, title) = [
           ("menuAnnotate", "edit", "二次标注"), ("menuTable", "table", "识别为表格"),

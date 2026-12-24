@@ -1,5 +1,29 @@
 #!/bin/bash
 set -euo pipefail
+usage() {
+  echo 'Usage: scripts/native_guide.sh [--verify|--tours] [--pages page[,page...] | --all]'
+}
+case "${1:-}" in
+  --help|-h) usage; exit 0 ;;
+  --verify|--tours)
+    case "${2:-}" in
+      --pages)
+        if [[ $# != 3 || -z "$3" ]]; then usage >&2; exit 2; fi
+        export GUIDE_TEST_PAGES="$3"
+        ;;
+      --all)
+        if [[ $# != 2 ]]; then usage >&2; exit 2; fi
+        unset GUIDE_TEST_PAGES
+        ;;
+      '')
+        if [[ $# != 1 || -z "${GUIDE_TEST_PAGES:-}" ]]; then usage >&2; exit 2; fi
+        ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
+  '') if [[ $# != 0 ]]; then usage >&2; exit 2; fi ;;
+  *) usage >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")/.."
 work="$PWD/build/native-guide"
 app="$work/PeekatShot Guide.app"

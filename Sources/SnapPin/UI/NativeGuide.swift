@@ -194,6 +194,9 @@
     var preview: NSPanel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+      let verifiesPages = CommandLine.arguments.contains("--verify")
+      let verifiesTours = CommandLine.arguments.contains("--tours")
+      let pages = verifiesPages || verifiesTours ? selectedVerificationPages() : nil
       NSApp.setActivationPolicy(.regular)
       L10n.currentSetting = .zhHans
       AppSettings.shared.enableElementSnapping = false
@@ -250,19 +253,36 @@
       window.center()
       window.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
-      activate("mosaic")
-      if CommandLine.arguments.contains("--tours") {
+      if pages == nil || pages?.contains("capture") == true { activate("mosaic") }
+      if verifiesTours {
         Task {
           try? await Task.sleep(nanoseconds: 500_000_000)
-          await player.verifyTours()
+          await player.verifyTours(pages: pages)
         }
-      } else if !CommandLine.arguments.contains("--verify") {
+      } else if verifiesPages {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+          if pages == nil || pages?.contains("capture") == true { self.verifyCapture() }
+          self.verifyPages(pages ?? Book.ids)
+        }
+      } else {
         showPage("quick")
         player.start(all: true)
       }
-      if CommandLine.arguments.contains("--verify") {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { self.verify() }
+    }
+
+    private func selectedVerificationPages() -> [String]? {
+      guard let subset = ProcessInfo.processInfo.environment["GUIDE_TEST_PAGES"] else { return nil }
+      let ids = Book.ids
+      let requested = subset.components(separatedBy: ",").map {
+        $0.trimmingCharacters(in: .whitespacesAndNewlines)
       }
+      guard requested.allSatisfy(ids.contains) else {
+        let invalid = requested.filter { !ids.contains($0) }.map { $0.isEmpty ? "<empty>" : $0 }
+        fputs("Invalid guide pages: \(invalid.joined(separator: ", "))\n", stderr)
+        fputs("Available guide pages: \(ids.joined(separator: ", "))\n", stderr)
+        exit(2)
+      }
+      return ids.filter(requested.contains)
     }
     private func layout() {
       let bounds = window.contentView!.bounds
@@ -464,7 +484,7 @@
       target.sendEvent(event)
     }
 
-    private func verify() {
+    private func verifyCapture() {
       let root = window.contentView!
       func drag(_ from: CGPoint, _ to: CGPoint) {
         var events: [(NSEvent.EventType, CGPoint)] = [(.leftMouseDown, from)]
@@ -542,7 +562,6 @@
       print(
         "PASS size, history, native selection, arrow, frosted and sticker mosaics, sticker picker, resize, undo/redo, output preview"
       )
-      verifyPages(0)
     }
   }
 #endif

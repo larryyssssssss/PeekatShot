@@ -245,14 +245,37 @@ for name,i in [('onBeautify',16),('onPin',17),('onSave',18)]:
     sub(name+': { [weak self] in',name+': { [weak self] in Book.hit("edit.'+str(i)+'");')
 save()
 file('Pin/PinWindowController')
-for name,i in [('toggleTextSelectionMode',0),('translatePin',1),('openAnnotationEditor',2),('openBeautifier',3),('copyImage',4),('runOCR',5),('extractTable',6),('scanQRCode',7),('saveImage',8),('setZoomScale',9),('setOpacity',10),('rotateClockwise90',11),('flipHorizontal',12),('flipVertical',13),('toggleThumbnailMode',14),('toggleShadow',15),('toggleBorder',16),('setClickThrough',17),('closePin',18),('copySelectedOCRTextIfAny',19),('translateSelectedText',20)]:
-    if i in [1,2,3,5,6,7,20]:
-        target={1:'translate',2:'edit',3:'beauty',5:'ocr',6:'table',7:'qr',20:'translate'}[i]
+sub('            activeDrag = Drag(manipulation:', '            if case .rotate = manipulation { Book.hit("pin.11") } else { Book.hit("pin.9") }\n            activeDrag = Drag(manipulation:')
+for name,i in [('toggleTextSelectionMode',0),('translatePin',1),('openAnnotationEditor',2),('openBeautifier',3),('copyImage',4),('runOCR',5),('extractTable',6),('scanQRCode',7),('saveImage',8),('setZoomScale',9),('setOpacity',10),('rotateClockwise90',11),('flipHorizontal',12),('flipVertical',13),('toggleThumbnailMode',14),('toggleShadow',15),('toggleBorder',16),('setClickThrough',17),('closePin',18),('showTextBreakdown',19),('copySelectedOCRTextIfAny',20),('translateSelectedText',21)]:
+    if i in [1,2,3,5,6,7,21]:
+        target={1:'translate',2:'edit',3:'beauty',5:'ocr',6:'table',7:'qr',21:'translate'}[i]
         body(name,'Book.hit("pin.'+str(i)+'"); Book.open("'+target+'",currentCGImage)')
     else:
         s,n=re.subn('func '+name+r'\([^\n]*?\{',lambda m:m[0]+' Book.hit("pin.'+str(i)+'");',s)
         assert n==1,name
-sub('self?.controller?.setTextSelectionMode(false)','Book.hit("pin.21"); self?.controller?.setTextSelectionMode(false)')
+sub('self?.controller?.setTextSelectionMode(false)','Book.hit("pin.22"); self?.controller?.setTextSelectionMode(false)')
+sub('    func refreshActions() {', '''    var tourTextReady: Bool { pinView.tourTextReady }
+    var tourSplitButton: NSButton? {
+        pinView.activeActions.arrangedSubviews.compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "pin-split-text"
+        }
+    }
+    var tourCloseButton: NSButton? {
+        pinView.activeActions.arrangedSubviews.compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "pin-close"
+        }
+    }
+    var tourSplitView: NSView? { pinView.tourSplitView }
+    func refreshActions() {''')
+sub('    private func showTextBreakdown() {', '''    var tourTextReady: Bool { textSelectActive }
+    var tourSplitView: NSView? {
+        guard textBreakdown?.isShown == true else { return nil }
+        return textBreakdown?.contentViewController?.view
+    }
+    private func showTextBreakdown() {''')
+save()
+file('Pin/PinTextBreakdown')
+sub('Button(action: onClose) {', 'TourButton("pin.23", action: onClose) {')
 save()
 file('Pin/PinManager')
 body('pinTextCard','if let image = Self.renderTextNoteCard(text:text) { Book.pin(image) }')
