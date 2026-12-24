@@ -26,6 +26,38 @@ struct HistoryItem: Identifiable, Codable, Equatable {
     let imageFileName: String
     let source: SourceKind
     var ocrText: String?
+    var isFavorite: Bool
+    let sourceAppName: String?
+    let sourceAppBundleID: String?
+
+    init(id: UUID, createdAt: Date, pixelWidth: Int, pixelHeight: Int, imageFileName: String,
+         source: SourceKind, ocrText: String? = nil, isFavorite: Bool = false,
+         sourceAppName: String? = nil, sourceAppBundleID: String? = nil) {
+        self.id = id
+        self.createdAt = createdAt
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.imageFileName = imageFileName
+        self.source = source
+        self.ocrText = ocrText
+        self.isFavorite = isFavorite
+        self.sourceAppName = sourceAppName
+        self.sourceAppBundleID = sourceAppBundleID
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        createdAt = try values.decode(Date.self, forKey: .createdAt)
+        pixelWidth = try values.decode(Int.self, forKey: .pixelWidth)
+        pixelHeight = try values.decode(Int.self, forKey: .pixelHeight)
+        imageFileName = try values.decode(String.self, forKey: .imageFileName)
+        source = try values.decode(SourceKind.self, forKey: .source)
+        ocrText = try values.decodeIfPresent(String.self, forKey: .ocrText)
+        isFavorite = try values.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        sourceAppName = try values.decodeIfPresent(String.self, forKey: .sourceAppName)
+        sourceAppBundleID = try values.decodeIfPresent(String.self, forKey: .sourceAppBundleID)
+    }
 }
 
 /// 本地截图自动缓存与历史管理（默认保存在系统「图片」目录下的 Screenshots 文件夹：~/Pictures/Screenshots）
@@ -52,7 +84,14 @@ final class HistoryManager: ObservableObject {
 
     func flush() { storage.sync {} }
 
-    init(directory: URL? = nil) {
+    private let indexer: HistoryOCRIndexer?
+    private let historyLimit: @MainActor () -> Int
+
+    init(directory: URL? = nil, indexer: HistoryOCRIndexer? = nil,
+         historyLimit: @escaping @MainActor () -> Int = { AppSettings.shared.maxHistoryCount }) {
+        // 独立目录不能将识别结果写回正式历史。
+        self.indexer = indexer ?? (directory == nil ? HistoryOCRIndexer.shared : nil)
+        self.historyLimit = historyLimit
         let pictures = fileManager.urls(for: .picturesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Pictures")
         self.baseDirectory = directory ?? pictures.appendingPathComponent("Screenshots", isDirectory: true)
@@ -62,7 +101,8 @@ final class HistoryManager: ObservableObject {
     }
 
     @discardableResult
-    func record(cgImage: CGImage, source: HistoryItem.SourceKind, ocrText: String? = nil) -> HistoryItem? {
+    func record(cgImage: CGImage, source: HistoryItem.SourceKind, ocrText: String? = nil,
+                sourceAppName: String? = nil, sourceAppBundleID: String? = nil) -> HistoryItem? {
         guard !CapturePrivacy.isPrivate(cgImage) else { CapturePrivacy.mark(cgImage); return nil }
         let project = EditableCapture.enabled ? EditableCapture.draft(cgImage) : nil
         let id = UUID()
@@ -79,7 +119,9 @@ final class HistoryManager: ObservableObject {
             pixelHeight: cgImage.height,
             imageFileName: fileName,
             source: source,
-            ocrText: ocrText
+            ocrText: ocrText,
+            sourceAppName: sourceAppName,
+            sourceAppBundleID: sourceAppBundleID
         )
 
         // 先立即入内存列表，高分辨率 PNG 编码落盘放后台队列执行，彻底消除截屏后主线程卡顿
@@ -101,7 +143,35 @@ final class HistoryManager: ObservableObject {
         }
         pruneIfNeeded(save: false)
         saveMetadata()
+        if ocrText == nil, pending[id] != nil {
+            indexer?.enqueue(id: item.id, cgImage: cgImage)
+        }
         return item
+    }
+
+    func toggleFavorite(for id: UUID) {
+        guard let item = items.first(where: { $0.id == id }) else { return }
+        setFavorite(!item.isFavorite, for: id)
+    }
+
+    func setFavorite(_ isFavorite: Bool, for id: UUID) {
+        guard let idx = items.firstIndex(where: { $0.id == id }),
+              items[idx].isFavorite != isFavorite else { return }
+        items[idx].isFavorite = isFavorite
+        saveMetadata()
+    }
+
+    func availableSourceApps() -> [String] {
+        let names = items.compactMap { $0.sourceAppName?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return Set(names.filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    func updateAutoOCRText(_ text: String, for id: UUID) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = items.firstIndex(where: { $0.id == id }),
+              items[idx].ocrText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false else { return }
+        items[idx].ocrText = trimmed
+        saveMetadata()
     }
 
     func updateOCRText(_ text: String, for id: UUID) {
@@ -161,6 +231,7 @@ final class HistoryManager: ObservableObject {
     }
 
     private func removeFile(_ item: HistoryItem) {
+        indexer?.cancel(id: item.id)
         for size in thumbnailSizes.removeValue(forKey: item.id) ?? [] {
             thumbnailCache.removeObject(forKey: "\(item.id.uuidString)-\(size)" as NSString)
         }
@@ -184,22 +255,22 @@ final class HistoryManager: ObservableObject {
         saveMetadata()
     }
 
-    func clearAll() {
-        for item in items {
+    func clearAll(includeFavorites: Bool = false) {
+        for item in items where includeFavorites || !item.isFavorite {
             removeFile(item)
         }
-        thumbnailCache.removeAllObjects()
-        items.removeAll()
+        items.removeAll { includeFavorites || !$0.isFavorite }
         saveMetadata()
     }
 
     func pruneIfNeeded(save: Bool = true) {
-        let maxCount = max(AppSettings.shared.maxHistoryCount, 5)
+        let maxCount = max(historyLimit(), 5)
         guard items.count > maxCount else { return }
-        while items.count > maxCount {
-            let removed = items.removeLast()
-            removeFile(removed)
-        }
+        let victims = items.reversed().lazy.filter { !$0.isFavorite }.prefix(items.count - maxCount)
+        let ids = Set(victims.map { $0.id })
+        guard !ids.isEmpty else { return }
+        for item in victims { removeFile(item) }
+        items.removeAll { ids.contains($0.id) }
         if save { saveMetadata() }
     }
 

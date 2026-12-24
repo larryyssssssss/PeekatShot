@@ -628,6 +628,26 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         }
     }
 
+    private func confirmSelection(copyImmediately: Bool = false) {
+        switch mode {
+        case .regionPicker:
+            onComplete?(.selectedRegion(capture: capture, localRect: selectionRect))
+        case .directOCR:
+            finishWithOCR()
+        case .standard:
+            if copyImmediately {
+                finishWithCopy()
+                return
+            }
+            phase = .editing
+            isFocusLocked = false
+            clearHoverTargets()
+            showToolbar()
+            scheduleBackgroundTextLineScan()
+            needsDisplay = true
+        }
+    }
+
     override func mouseUp(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         hoverPoint = pt
@@ -646,17 +666,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 }
             }
 
-            if case .regionPicker = mode {
-                onComplete?(.selectedRegion(capture: capture, localRect: selectionRect))
-                return
-            }
-
-            phase = .editing
-            isFocusLocked = false
-            clearHoverTargets()
-            showToolbar()
-            scheduleBackgroundTextLineScan()
-            needsDisplay = true
+            confirmSelection()
 
         case .movingSelection, .resizingSelection:
             phase = .editing
@@ -742,16 +752,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             }
             onActivateScreen?()
             selectionRect = rect
-            if case .regionPicker = mode {
-                onComplete?(.selectedRegion(capture: capture, localRect: rect))
-                return
-            }
-            phase = .editing
-            isFocusLocked = false
-            clearHoverTargets()
-            showToolbar()
-            scheduleBackgroundTextLineScan()
-            needsDisplay = true
+            confirmSelection()
             return
         }
         if case .editing = phase, (keyCode == 48 || chars == "[" || chars == "]"), !visibleMarks.isEmpty {
@@ -791,7 +792,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             return
         }
 
-        // Enter（主键盘/小键盘回车）：悬停态直接截取当前吸附窗口并复制；选区态直接复制当前选区
+        // Enter（主键盘/小键盘回车）：按当前模式确认吸附区域或选区
         if keyCode == 36 || keyCode == 76 {
             if case .idleHover = phase {
                 if !isFocusLocked, let point = hoverPoint, hoveredCandidate?.localRect.contains(point) != true {
@@ -799,31 +800,30 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 }
                 if let candidate = hoveredCandidate {
                     selectionRect = candidate.localRect
-                    if case .regionPicker = mode {
-                        onComplete?(.selectedRegion(capture: capture, localRect: selectionRect))
-                    } else {
-                        finishWithCopy()
-                    }
+                    confirmSelection(copyImmediately: true)
                     return
                 }
             } else if case .editing = phase {
-                finishWithCopy()
+                confirmSelection(copyImmediately: true)
+                return
+            } else if case .draggingSelection = phase, case .directOCR = mode {
+                confirmSelection()
                 return
             }
         }
 
         // 悬停态按 ⌘A 全选当前屏幕
         if chars == "a" && mods.contains(.command) {
-            if case .regionPicker = mode {
-                onComplete?(.selectedRegion(capture: capture, localRect: bounds))
-                return
-            }
             selectionRect = bounds
-            phase = .editing
-            isFocusLocked = false
-            clearHoverTargets()
-            showToolbar()
-            needsDisplay = true
+            if case .standard = mode {
+                phase = .editing
+                isFocusLocked = false
+                clearHoverTargets()
+                showToolbar()
+                needsDisplay = true
+            } else {
+                confirmSelection()
+            }
             return
         }
 
@@ -1241,6 +1241,17 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
 
     // MARK: - Export & Finish
 
+    var selectionSourceApp: SourceAppInfo? {
+        guard !selectionRect.isEmpty, !CapturePrivacy.isPrivate(capture.cgImage) else { return nil }
+        // 画布与 Quartz 均以点为单位、Y 轴向下，只需平移到当前显示器的全局原点。
+        let origin = CoordinateConverter.viewLocalToQuartz(
+            localPoint: selectionRect.origin,
+            screenAppKitFrame: capture.screenFrame,
+            primaryScreenHeight: NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+        )
+        return detector.dominantAppInfo(forQuartzRect: CGRect(origin: origin, size: selectionRect.size))
+    }
+
     private func rememberRegion() {
         guard !CapturePrivacy.isPrivate(capture.cgImage), selectionRect.width >= 2, selectionRect.height >= 2 else { return }
         Self.recentRegion = LastCaptureRegion(displayID: capture.displayID, size: bounds.size,
@@ -1284,7 +1295,10 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     }
 
     private func finishWithOCR() {
-        guard let img = exportSelectionImage() else { return }
+        guard let img = exportSelectionImage() else {
+            if case .directOCR = mode { resetToIdleHover() }
+            return
+        }
         onComplete?(.ocr(img))
     }
 

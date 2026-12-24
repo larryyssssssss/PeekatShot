@@ -501,7 +501,7 @@
           if let item = HistoryManager.shared.items.dropFirst().first { r.select(item) }
         }
         try await tap("recent.1", "展开大图预览")
-        try await tap("recent.10", "放大，检查文字细节")
+        try await tap("recent.15", "放大，检查文字细节")
         try await tap("recent.1", "回到多排网格")
       case "collage":
         let c = CollageController.shared
@@ -648,7 +648,7 @@
           for: .capture)
         signal(0)
         try await wait(1.4)
-        say("清除这条快捷键，再恢复原设置", 5)
+        say("清除这条快捷键，再恢复原设置", 8)
         s.setHotKey(nil, for: .capture)
       case "access":
         let p = PermissionService.shared

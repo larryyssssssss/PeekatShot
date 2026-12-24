@@ -285,6 +285,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             guard let self else { return }
             switch action {
             case .capture:       self.actionStartCapture()
+            case .ocrCapture:    CaptureCoordinator.shared.startCapture(mode: .directOCR)
+            case .manageHistory: self.actionShowHistory()
+            case .restoreClosedPin:
+                if !PinManager.shared.restoreLastClosedPin() {
+                    ToastHUD.shared.show(L10n.t("No recently closed pin to restore", zh: "暂无可恢复的已关闭贴图"))
+                }
             case .pinClipboard:  self.actionPinClipboard()
             case .recentHistory: RecentHistoryController.shared.toggle()
             case .toggleAllPins: self.actionToggleAllPins()

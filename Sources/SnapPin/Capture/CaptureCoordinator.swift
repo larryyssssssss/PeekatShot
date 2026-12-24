@@ -21,6 +21,7 @@ enum CaptureCompletionAction {
 
 enum CaptureMode {
     case standard
+    case directOCR
     case regionPicker(onPicked: @MainActor (DisplayCapture, CGRect) -> Void)
 }
 
@@ -101,8 +102,8 @@ final class CaptureCoordinator {
                 onActivateScreen: { [weak self] activeWin in
                     self?.clearSelectionOnOtherWindows(except: activeWin)
                 },
-                onComplete: { [weak self] action in
-                    self?.handleCompletion(action)
+                onComplete: { [weak self, displayID = capture.displayID] action in
+                    self?.handleCompletion(action, displayID: displayID)
                 }
             )
             win.canvasView.onQuickOCR = { [weak self] image in
@@ -140,8 +141,23 @@ final class CaptureCoordinator {
         NSCursor.arrow.set()
     }
 
-    private func handleCompletion(_ action: CaptureCompletionAction) {
+    private func handleCompletion(_ action: CaptureCompletionAction, displayID: CGDirectDisplayID) {
+        let appInfo: SourceAppInfo?
+        switch action {
+        case .copy, .pin, .save, .beautify, .translate, .askAI, .ocr:
+            appInfo = overlayWindows.first { $0.canvasView.capture.displayID == displayID }?.canvasView.selectionSourceApp
+        default:
+            appInfo = nil
+        }
         closeAllOverlays()
+
+        @discardableResult
+        func record(_ image: CGImage, source: HistoryItem.SourceKind) -> HistoryItem? {
+            HistoryManager.shared.record(
+                cgImage: image, source: source,
+                sourceAppName: appInfo?.name, sourceAppBundleID: appInfo?.bundleID
+            )
+        }
 
         switch action {
         case .cancel:
@@ -156,7 +172,7 @@ final class CaptureCoordinator {
 
         case .copy(let cgImage):
             Self.copyImageToPasteboard(cgImage)
-            let recorded = HistoryManager.shared.record(cgImage: cgImage, source: .screenshot)
+            let recorded = record(cgImage, source: .screenshot)
             SoundFeedback.play(.copy)
             // 开启左下角 5 秒快捷卡片时不再重复弹底部 Toast，避免双提示打架；直接复用刚保存的文件，零重复编码
             if AppSettings.shared.showQuickAccessOverlay {
@@ -167,26 +183,26 @@ final class CaptureCoordinator {
             }
 
         case .pin(let cgImage, let globalFrame):
-            let recorded = HistoryManager.shared.record(cgImage: cgImage, source: .pin)
+            let recorded = record(cgImage, source: .pin)
             PinManager.shared.pin(cgImage: cgImage, at: globalFrame, historyItemID: recorded?.id)
             SoundFeedback.play(.pin)
 
         case .save(let cgImage):
-            if Self.presentSavePanel(for: cgImage) { HistoryManager.shared.record(cgImage: cgImage, source: .screenshot) }
+            if Self.presentSavePanel(for: cgImage) { record(cgImage, source: .screenshot) }
 
         case .beautify(let cgImage):
-            HistoryManager.shared.record(cgImage: cgImage, source: .screenshot)
+            record(cgImage, source: .screenshot)
             BeautifyWindowController.shared.present(cgImage: cgImage)
 
         case .qrCode(let cgImage):
             BarcodeService.scanAndPresent(cgImage: cgImage)
 
         case .translate(let cgImage, let anchorGlobalFrame):
-            HistoryManager.shared.record(cgImage: cgImage, source: .ocr)
+            record(cgImage, source: .ocr)
             TranslateResultWindowController.shared.translateImage(cgImage, anchorGlobalFrame: anchorGlobalFrame)
 
         case .askAI(let cgImage):
-            HistoryManager.shared.record(cgImage: cgImage, source: .screenshot)
+            record(cgImage, source: .screenshot)
             AIChatWindowController.shared.askWithImage(cgImage)
 
         case .scrollCapture(let capture, let localRect):
@@ -201,7 +217,7 @@ final class CaptureCoordinator {
             cb?(capture, localRect)
 
         case .ocr(let cgImage):
-            let recorded = HistoryManager.shared.record(cgImage: cgImage, source: .ocr)
+            let recorded = record(cgImage, source: .ocr)
             Self.runOCR(cgImage, historyItemID: recorded?.id)
         }
     }

@@ -3,15 +3,24 @@ import AppKit
 import SwiftUI
 import SnapPinCore
 
+private extension HistoryItem {
+    var displayAppName: String? {
+        guard let name = sourceAppName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
+        return name
+    }
+}
+
 enum HistorySearch {
-    static func matches(_ items: [HistoryItem], query: String) -> [HistoryItem] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return items }
-        let sizeTerm = term.lowercased().replacingOccurrences(of: "×", with: "x")
+    static func matches(_ items: [HistoryItem], query: HistoryQuery, now: Date = Date()) -> [HistoryItem] {
+        guard query.hasActiveFilters else { return items }
+        let calendar = Calendar.current
         return items.filter { item in
-            item.ocrText?.localizedCaseInsensitiveContains(term) == true ||
-            item.source.badgeTitle.localizedCaseInsensitiveContains(term) ||
-            "\(item.pixelWidth)x\(item.pixelHeight)".contains(sizeTerm)
+            let entry = HistorySearchEntry(createdAt: item.createdAt, pixelWidth: item.pixelWidth,
+                                           pixelHeight: item.pixelHeight, sourceTitle: item.source.badgeTitle,
+                                           ocrText: item.ocrText, sourceAppName: item.displayAppName,
+                                           isFavorite: item.isFavorite)
+            return query.matches(entry, now: now, calendar: calendar)
         }
     }
 }
@@ -25,9 +34,16 @@ final class HistoryNavigation: ObservableObject {
     }
 
     func applyPendingSelection(searchText: inout String, selectedIDs: inout Set<UUID>) -> UUID? {
+        var query = HistoryQuery(keyword: searchText)
+        guard let id = applyPendingSelection(query: &query, selectedIDs: &selectedIDs) else { return nil }
+        searchText = query.keyword
+        return id
+    }
+
+    func applyPendingSelection(query: inout HistoryQuery, selectedIDs: inout Set<UUID>) -> UUID? {
         guard let id = targetID else { return nil }
         targetID = nil
-        searchText = ""
+        query = HistoryQuery()
         selectedIDs = [id]
         return id
     }
@@ -73,12 +89,12 @@ private struct HistoryExplorerView: View {
     @ObservedObject private var manager = HistoryManager.shared
     @ObservedObject var navigation = HistoryNavigation()
     @State private var scrollTarget: UUID?
-    @State private var searchText: String = ""
+    @State private var query = HistoryQuery()
     @State private var selectedIDs: Set<UUID> = []
     @State private var showClearConfirm = false
 
     private var filteredItems: [HistoryItem] {
-        HistorySearch.matches(manager.items, query: searchText)
+        HistorySearch.matches(manager.items, query: query)
     }
 
     private var selectedItem: HistoryItem? {
@@ -95,7 +111,7 @@ private struct HistoryExplorerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField(L10n.t("Find text, dimensions, or capture types…", zh: "搜索 OCR 识别文字、尺寸或类型..."), text: $searchText)
+                    TextField(L10n.t("Search text, size, type or app…", zh: "搜索 OCR 文字、尺寸、类型或应用…"), text: $query.keyword)
                         .textFieldStyle(.plain)
                 }
                 .padding(.horizontal, 10)
@@ -120,6 +136,8 @@ private struct HistoryExplorerView: View {
                 .disabled(manager.items.isEmpty)
             }
             .padding(12)
+
+            filterBar
 
             Divider()
 
@@ -164,16 +182,104 @@ private struct HistoryExplorerView: View {
         }
         .onChange(of: navigation.targetID, initial: true) {
             guard navigation.targetID != nil else { return }
-            scrollTarget = navigation.applyPendingSelection(searchText: &searchText, selectedIDs: &selectedIDs)
+            scrollTarget = navigation.applyPendingSelection(query: &query, selectedIDs: &selectedIDs)
         }
-        .confirmationDialog(L10n.t("Clear all capture history?", zh: "确定清空全部截图历史吗？"), isPresented: $showClearConfirm, titleVisibility: .visible) {
-            Button(L10n.t("Clear All", zh: "清空全部"), role: .destructive) {
+        .confirmationDialog(L10n.t("Clear capture history?", zh: "确定清空截图历史吗？"), isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button(L10n.t("Clear Non-Favorites (Keep Favorites)", zh: "清空未收藏（保留收藏）"), role: .destructive) {
                 manager.clearAll()
-                selectedIDs.removeAll()
+                selectedIDs.formIntersection(manager.items.map(\.id))
+            }
+            .disabled(manager.items.allSatisfy(\.isFavorite))
+            if manager.items.contains(where: \.isFavorite) {
+                Button(L10n.t("Clear All Including Favorites", zh: "清空全部（含收藏）"), role: .destructive) {
+                    manager.clearAll(includeFavorites: true)
+                    selectedIDs.removeAll()
+                }
             }
             Button(L10n.t("Cancel", zh: "取消"), role: .cancel) {}
         } message: {
-            Text(L10n.t("This permanently deletes all locally saved capture history.", zh: "该操作将删除本地缓存的所有历史截图文件且不可恢复。"))
+            Text(L10n.t("This affects all history, including hidden results. Deleted captures cannot be recovered.",
+                        zh: "清空范围包括筛选隐藏的截图，删除后无法恢复。"))
+        }
+    }
+
+    private var filterBar: some View {
+        let apps = manager.availableSourceApps()
+        return HStack(spacing: 12) {
+            Picker(L10n.t("Date", zh: "日期"), selection: $query.dateFilter) {
+                ForEach(HistoryDateFilter.allCases) { filter in
+                    Text(filter.title).tag(filter)
+                }
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            HistoryFavoriteFilter(isOn: $query.favoritesOnly)
+            if !apps.isEmpty {
+                Picker(L10n.t("Source App", zh: "来源应用"), selection: $query.sourceApp) {
+                    Text(L10n.t("All Apps", zh: "全部应用")).tag(nil as String?)
+                    ForEach(apps, id: \.self) { name in
+                        Text(name).tag(Optional(name))
+                    }
+                }
+                .labelsHidden().pickerStyle(.menu).frame(maxWidth: 155)
+            }
+            Spacer(minLength: 0)
+            if query.hasActiveFilters {
+                Button(L10n.t("Reset", zh: "重置")) { query = HistoryQuery() }
+                    .buttonStyle(.link)
+            }
+        }
+        .onChange(of: apps) {
+            if let app = query.sourceApp, !apps.contains(app) { query.sourceApp = nil }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+    }
+}
+
+struct HistoryFavoriteFilter: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        let title = L10n.t("Favorites Only", zh: "仅看收藏")
+        Toggle(isOn: $isOn) {
+            Label(title, systemImage: isOn ? "star.fill" : "star")
+                .foregroundStyle(isOn ? Color.yellow : Color.primary)
+        }
+        .toggleStyle(.button)
+        .help(title)
+    }
+}
+
+struct HistoryFavoriteButton: View {
+    let item: HistoryItem
+    let history: HistoryManager
+
+    var body: some View {
+        let title = item.isFavorite ? L10n.t("Remove from Favorites", zh: "取消收藏") : L10n.t("Add to Favorites", zh: "收藏")
+        Button { history.toggleFavorite(for: item.id) } label: {
+            Image(systemName: item.isFavorite ? "star.fill" : "star")
+                .foregroundStyle(item.isFavorite ? Color.yellow : Color.secondary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
+struct HistoryAppBadge: View {
+    let item: HistoryItem
+
+    var body: some View {
+        if let name = item.displayAppName {
+            Text(name)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .help(name)
         }
     }
 }
@@ -219,6 +325,7 @@ private struct HistoryRowView: View {
                         .foregroundStyle(.primary)
                 }
 
+                HistoryAppBadge(item: item)
                 Text(Self.dateFormatter.string(from: item.createdAt))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -231,6 +338,7 @@ private struct HistoryRowView: View {
                 }
             }
             Spacer(minLength: 0)
+            HistoryFavoriteButton(item: item, history: .shared)
         }
         .padding(.vertical, 3)
     }
@@ -241,6 +349,13 @@ private struct HistoryDetailPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack {
+                HistoryAppBadge(item: item)
+                Spacer()
+                HistoryFavoriteButton(item: item, history: .shared)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
             // 预览区
             ZStack {
                 Color.black.opacity(0.06)

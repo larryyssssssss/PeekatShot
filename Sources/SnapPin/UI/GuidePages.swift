@@ -80,6 +80,9 @@
       hit((host.model.page == "intro" ? "intro." + String(i + 3) : "access." + String(i)))
       notice()
     }
+    static func favorite() {
+      hit(host.model.page == "recent" ? "recent.11" : "history.14")
+    }
     static func shortcut(_ action: HotKeyAction) {
       hit(host.model.page == "intro" ? "intro.6" : "keys." + String(action.numericID - 1))
     }
@@ -279,10 +282,10 @@
         ("活动详情", CGRect(x: 602, y: 370, width: 820, height: 390)),
       ] {
         if let image = demoImage.cropping(to: crop) {
-          manager.record(cgImage: image, source: .screenshot, ocrText: name)
+          manager.record(cgImage: image, source: .screenshot, ocrText: name, sourceAppName: "湖畔日历")
         }
       }
-      manager.record(cgImage: demoImage, source: .screenshot, ocrText: "湖区徒步计划 · hello@example.com")
+      manager.record(cgImage: demoImage, source: .screenshot, ocrText: "湖区徒步计划 · hello@example.com", sourceAppName: "旅行笔记")
     }
     func goBack() { showPage(previousPages.popLast() ?? "capture", remember: false) }
     func layoutHosted() {

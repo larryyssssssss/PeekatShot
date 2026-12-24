@@ -195,6 +195,9 @@ public final class AppSettings: ObservableObject {
     @Published public var maxHistoryCount: Int {
         didSet { defaults.set(maxHistoryCount, forKey: keyPrefix + "maxHistoryCount") }
     }
+    @Published public var autoIndexHistoryOCR: Bool {
+        didSet { defaults.set(autoIndexHistoryOCR, forKey: keyPrefix + "autoIndexHistoryOCR") }
+    }
     @Published public var pinDefaultShadow: Bool {
         didSet { defaults.set(pinDefaultShadow, forKey: keyPrefix + "pinDefaultShadow") }
     }
@@ -381,6 +384,7 @@ public final class AppSettings: ObservableObject {
         self.appLanguage = loadedLanguage
         L10n.currentSetting = loadedLanguage
         self.maxHistoryCount = defaults.object(forKey: keyPrefix + "maxHistoryCount") as? Int ?? 50
+        self.autoIndexHistoryOCR = defaults.object(forKey: keyPrefix + "autoIndexHistoryOCR") as? Bool ?? true
         self.pinDefaultShadow = defaults.object(forKey: keyPrefix + "pinDefaultShadow") as? Bool ?? true
         self.pinDoubleClickAction = PinDoubleClickAction(rawValue: defaults.string(forKey: keyPrefix + "pinDoubleClickAction") ?? "") ?? .close
         self.autoCopyOCRResult = defaults.object(forKey: keyPrefix + "autoCopyOCRResult") as? Bool ?? true

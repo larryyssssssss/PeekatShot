@@ -11,7 +11,7 @@ const groups = {
 let id = "capture",
   index = 0,
   trail = [],
-  state = { keys0: defaultCaptureShortcut },
+  state = { keys0: defaultCaptureShortcut, general12: "开启" },
   timer,
   countdown = false,
   cancelDrawing,
@@ -599,10 +599,30 @@ const recentExamples = [
   ["图文翻译", "translate"],
 ];
 let recentQuery = "", recentIndex = 0, recentExpanded = false, recentZoom = 1;
+const demoFilters = {recent: {}, history: {}};
+const demoStars = {recent: new Set([0]), history: new Set([0])};
+const demoApps = ["全部应用", "旅行笔记", "湖畔日历"];
+const demoDates = ["全部", "今天", "近 7 天", "近 30 天"];
+const demoApp = i => demoApps[1 + i % 2];
+function matchesDemo(i, name, query) {
+  const f = demoFilters[id];
+  const fields = [name, demoApp(i), "截图", i ? "720×360" : "900×450"].join(" ").toLowerCase();
+  return (!f.favoritesOnly || demoStars[id].has(i)) &&
+    (!f.appFilter || demoApp(i) === demoApps[f.appFilter]) &&
+    (!f.dateFilter || [0, 3, 10, 35][i % 4] < [Infinity, 1, 7, 30][f.dateFilter]) &&
+    query.toLowerCase().replace(/(\d)x(?=\d)/g, "$1×").trim().split(/\s+/).every(term => fields.includes(term));
+}
+function showFilterState() {
+  const f = demoFilters[id];
+  $("filter-state").textContent = [demoDates[f.dateFilter || 0], demoApps[f.appFilter || 0],
+    f.favoritesOnly ? "仅看收藏" : "全部截图"].join(" · ");
+}
 function showRecent() {
+  showFilterState();
   const matches = recentExamples.map(([name, asset], i) => ({name, asset, i}))
-    .filter(({name}) => name.includes(recentQuery.trim()));
+    .filter(({name, i}) => matchesDemo(i, name, recentQuery));
   const current = matches.find(({i}) => i === recentIndex) ?? matches[0];
+  recentIndex = current?.i ?? -1;
   if (!current) {
     html("recent-content", "<p>暂无匹配的截图</p>");
     return;
@@ -610,7 +630,7 @@ function showRecent() {
   const cards = matches.map(({name, asset, i}) =>
     `<button aria-pressed="${current.i === i}" class="${current.i === i ? "active" : ""}" onclick="selectRecent(${i})"
       style="display:grid;gap:5px;text-align:left;padding:5px;min-width:0"><img alt="" src="images/${asset}.webp"
-      style="width:100%;height:66px;object-fit:contain">${name}</button>`).join("");
+      style="width:100%;height:66px;object-fit:contain">${demoStars.recent.has(i) ? "★ " : ""}${name} · ${demoApp(i)}</button>`).join("");
   html("recent-content", `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:start">
     ${recentExpanded ? "" : `<div aria-label="截图网格" style="flex:1 1 220px;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(86px,1fr))">${cards}</div>`}
     <section style="flex:1 1 230px;min-width:0;border-radius:8px;padding:8px;background:#16222a12">
@@ -678,7 +698,7 @@ function scene() {
     s = '<input type="search" id="recent-query" aria-label="搜索 OCR" placeholder="搜索示例截图" style="margin-bottom:10px"><div id="recent-content"></div>';
   if (id === "history")
     s =
-      '<input type=search placeholder="搜索示例历史" oninput="filterHistory(this.value)"><div id="results"></div>';
+      '<input id="history-query" type=search placeholder="搜索示例历史" oninput="filterHistory()"><div id="results"></div>';
   if (id === "rules")
     s = '<input placeholder="自定义词，以逗号分隔" aria-label="自定义词">';
   if (id === "collage") s = '<div id="tiles"></div>';
@@ -689,11 +709,12 @@ function scene() {
       '<div id="frame" style="position:relative">' +
       s +
       '<b id="water" style="position:absolute;pointer-events:none"></b></div><input id="signature" placeholder="水印文字" oninput="decorate()">';
+  if (id === "recent" || id === "history") s = '<p id="filter-state"></p>' + s;
   html("scene", s);
   paint();
   if (["capture", "edit", "region"].includes(id)) drawing();
   else if ($("art")) $("art").style.cursor = "default";
-  if (id === "history") filterHistory("");
+  if (id === "history") filterHistory();
   if (id === "recent") {
     $("recent-query").value = recentQuery;
     $("recent-query").oninput = (event) => {
@@ -776,17 +797,23 @@ function ratio(key) {
     );
   }
 }
-function filterHistory(q) {
-  html(
-    "results",
-    ["Lake District · 900×450", "Forest trail · 720×360"]
-      .map((a, i) =>
-        a.toLowerCase().includes(q.toLowerCase()) && !state["removed" + i]
-          ? `<button class="${state["sel" + i] ? "active" : ""}" onclick="state.sel${i}=!state.sel${i};picked=${i};filterHistory('')">${a}</button>`
-          : "",
-      )
-      .join("") || "没有匹配的历史记录",
-  );
+function filterHistory() {
+  showFilterState();
+  const q = $("history-query").value;
+  const rows = ["Lake District · 900×450", "Forest trail · 720×360"]
+    .map((name, i) => ({name, i}))
+    .filter(({name, i}) => matchesDemo(i, name, q) && !state["removed" + i]);
+  if (!rows.some(row => row.i === picked)) picked = rows[0]?.i ?? -1;
+  html("results", rows.map(({name, i}) =>
+    `<button class="${state["sel" + i] || picked === i ? "active" : ""}" onclick="state.sel${i}=!state.sel${i};picked=${i};filterHistory()">${demoStars.history.has(i) ? "★ " : ""}${name} · ${demoApp(i)}</button>`
+  ).join("") || "没有匹配的历史记录");
+}
+function clearDemoHistory(includeStars) {
+  for (const i of [0, 1]) {
+    if (includeStars || !demoStars.history.has(i)) state["removed" + i] = true;
+  }
+  filterHistory();
+  $("modal").close();
 }
 function rules(all) {
   for (let i = 2; i <= 12; i++)
@@ -1282,14 +1309,37 @@ function act(i) {
           "\n示例回答 · 上午湖边散步，下午走森林小径。未请求模型。";
         $("question").value = "";
         break;
+      case "dateFilter":
+      case "appFilter":
+      case "favoritesOnly":
+      case "favorite":
+      case "resetFilters": {
+        const f = demoFilters[id], stars = demoStars[id];
+        const item = id === "recent" ? recentIndex : picked;
+        if (d === "favorite") {
+          if (item < 0) return say("请先选择一张截图");
+          if (!stars.delete(item)) stars.add(item);
+        } else if (d === "resetFilters") {
+          demoFilters[id] = {};
+          if (id === "recent") recentQuery = $("recent-query").value = "";
+          else $("history-query").value = "";
+        } else if (d === "favoritesOnly") f[d] = !f[d];
+        else f[d] = ((f[d] || 0) + 1) % (d === "dateFilter" ? demoDates : demoApps).length;
+        if (id === "recent") showRecent();
+        else filterHistory();
+        break;
+      }
       case "remove":
         state["removed" + picked] = true;
-        filterHistory("");
+        filterHistory();
         break;
       case "confirm":
         html(
           "content",
-          "<h3>清空示例历史？</h3><button onclick=\"state.removed0=state.removed1=true;filterHistory('');$('modal').close()\">清空全部</button>",
+          '<h3>清空示例历史？</h3><p>包括筛选隐藏的示例截图。</p>' +
+          '<button onclick="clearDemoHistory(false)">清空未收藏（保留收藏）</button>' +
+          ([0, 1].some(i => !state["removed" + i] && demoStars.history.has(i))
+            ? '<button onclick="clearDemoHistory(true)">清空全部（含收藏）</button>' : ""),
         );
         $("modal").showModal();
         break;
@@ -1329,7 +1379,7 @@ function act(i) {
         };
         break;
       case "clearKeys":
-        for (let j = 0; j < 4; j++) delete state["keys" + j];
+        for (let j = 0; j < pages.keys.actions.length - 1; j++) delete state["keys" + j];
         break;
       case "prev":
       case "next":

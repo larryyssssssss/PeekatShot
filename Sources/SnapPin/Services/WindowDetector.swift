@@ -4,6 +4,11 @@ import CoreGraphics
 import ApplicationServices
 import SnapPinCore
 
+struct SourceAppInfo: Equatable, Sendable {
+    let name: String
+    let bundleID: String?
+}
+
 /// 单个可见窗口的静态快照（Quartz 坐标系：主屏左上角原点，Y 轴向下）
 struct DetectedWindowInfo: Sendable {
     let windowID: CGWindowID
@@ -146,6 +151,59 @@ final class WindowDetector {
             ))
         }
         return result
+    }
+
+    func dominantAppInfo(forQuartzRect rect: CGRect) -> SourceAppInfo? {
+        let area = rect.width * rect.height
+        guard !rect.isEmpty, area.isFinite, area > 0 else { return nil }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ignored: Set<String> = [
+            "dock", "windowserver", "window server", "desktop", "wallpaper",
+            "notificationcenter", "notification center", "systemuiserver", "control center", "controlcenter"
+        ]
+        var uncovered = [rect]
+        var visibleArea: [pid_t: CGFloat] = [:]
+
+        // 按前后顺序扣除已覆盖部分，避免后方全屏窗口重复计入前景面积。
+        for win in windows {
+            guard win.ownerPID > 0, win.ownerPID != ownPID, win.layer >= 0,
+                  win.quartzRect.intersects(rect) else { continue }
+            let owner = win.ownerName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !owner.isEmpty, !ignored.contains(owner.lowercased()) else { continue }
+
+            var remaining: [CGRect] = []
+            for part in uncovered {
+                let hit = part.intersection(win.quartzRect)
+                guard !hit.isEmpty else {
+                    remaining.append(part)
+                    continue
+                }
+                visibleArea[win.ownerPID, default: 0] += hit.width * hit.height
+                var middle = part
+                let margins: [(CGRectEdge, CGFloat)] = [
+                    (.minYEdge, hit.minY - part.minY),
+                    (.maxYEdge, part.maxY - hit.maxY),
+                    (.minXEdge, hit.minX - part.minX),
+                    (.maxXEdge, part.maxX - hit.maxX)
+                ]
+                for (edge, amount) in margins where amount > 0 {
+                    let split = middle.divided(atDistance: amount, from: edge)
+                    remaining.append(split.slice)
+                    middle = split.remainder
+                }
+            }
+
+            // 同一进程的可见区域合计达到 55% 后，其他应用已不可能超过它。
+            if visibleArea[win.ownerPID, default: 0] / area >= 0.55 {
+                let app = NSRunningApplication(processIdentifier: win.ownerPID)
+                let name = app?.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return SourceAppInfo(name: name.isEmpty ? owner : name, bundleID: app?.bundleIdentifier)
+            }
+            uncovered = remaining
+            if uncovered.isEmpty { break }
+        }
+        return nil
     }
 
     /// 保留从小到大的候选，供悬停选择与主动切换各取所需。

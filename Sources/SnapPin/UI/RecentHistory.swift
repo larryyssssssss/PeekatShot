@@ -3,8 +3,18 @@ import SwiftUI
 import SnapPinCore
 
 struct RecentSelection {
-    var query = ""
+    var filters: HistoryQuery
     var id: UUID?
+
+    init(query: String = "", id: UUID? = nil) {
+        filters = HistoryQuery(keyword: query)
+        self.id = id
+    }
+
+    var query: String {
+        get { filters.keyword }
+        set { filters.keyword = newValue }
+    }
 
     static let cardMinimum: CGFloat = 134
     static let gridSpacing: CGFloat = 10
@@ -14,7 +24,11 @@ struct RecentSelection {
     }
 
     func matches(_ items: [HistoryItem]) -> [HistoryItem] {
-        HistorySearch.matches(items, query: query)
+        matches(items, now: Date())
+    }
+
+    func matches(_ items: [HistoryItem], now: Date) -> [HistoryItem] {
+        HistorySearch.matches(items, query: filters, now: now)
     }
 
     func current(_ items: [HistoryItem]) -> HistoryItem? {
@@ -166,14 +180,39 @@ private struct RecentBrowser: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            let apps = history.availableSourceApps()
+            HStack(spacing: 8) {
                 Text(L10n.t("\(items.count) captures", zh: "\(items.count) 张截图"))
                     .foregroundStyle(.secondary).font(.callout.monospacedDigit())
                 Spacer()
-                TextField(L10n.t("Search text, size or type", zh: "搜索 OCR 文字、尺寸或类型"), text: $controller.selection.query)
+                Picker(L10n.t("Date", zh: "日期"), selection: $controller.selection.filters.dateFilter) {
+                    ForEach(HistoryDateFilter.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.menu).frame(width: 112)
+                if !apps.isEmpty {
+                    Picker(L10n.t("Source App", zh: "来源应用"), selection: $controller.selection.filters.sourceApp) {
+                        Text(L10n.t("All Apps", zh: "全部应用")).tag(nil as String?)
+                        ForEach(apps, id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                    .labelsHidden().pickerStyle(.menu).frame(maxWidth: 134)
+                }
+                HistoryFavoriteFilter(isOn: $controller.selection.filters.favoritesOnly)
+                    .labelStyle(.iconOnly)
+                if controller.selection.filters.hasActiveFilters {
+                    Button { controller.selection.filters = HistoryQuery() } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                    .help(L10n.t("Reset filters", zh: "重置筛选"))
+                }
+                TextField(L10n.t("Search text, size, type or app", zh: "搜索 OCR 文字、尺寸、类型或应用"), text: $controller.selection.query)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
-                    .onChange(of: controller.selection.query) {
+                    .frame(minWidth: 145, maxWidth: 252)
+                    .onChange(of: apps) {
+                        if let app = controller.selection.filters.sourceApp, !apps.contains(app) {
+                            controller.selection.filters.sourceApp = nil
+                        }
+                    }
+                    .onChange(of: controller.selection.filters) {
                         controller.selection.id = nil
                         controller.zoom = 1
                         if items.isEmpty { controller.isExpanded = false }
@@ -204,29 +243,33 @@ private struct RecentBrowser: View {
             footer
         }
         .frame(minWidth: 700, minHeight: 420)
-        .onChange(of: current?.id) { controller.zoom = 1 }
+        .onChange(of: current?.id) {
+            controller.zoom = 1
+            if current == nil { controller.isExpanded = false }
+        }
     }
 
     private func grid(width: CGFloat) -> some View {
         let columns = RecentSelection.columns(for: width - 28)
+        let records = items
+        let selectedID = controller.selection.current(records)?.id
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: RecentSelection.gridSpacing), count: columns),
                           spacing: RecentSelection.gridSpacing) {
-                    ForEach(items) { item in
+                    ForEach(records) { item in
                         Button { controller.select(item) } label: {
-                            card(item, selected: item.id == current?.id)
+                            card(item, selected: item.id == selectedID)
                         }
                         .buttonStyle(.plain)
                         .id(item.id)
-                        .accessibilityAddTraits(item.id == current?.id ? .isSelected : [])
+                        .accessibilityAddTraits(item.id == selectedID ? .isSelected : [])
                     }
                 }
                 .padding(14)
             }
             .onChange(of: columns, initial: true) { controller.gridColumns = columns }
-            .onChange(of: current?.id) { if let id = current?.id { reader.scrollTo(id) } }
-            .onAppear { if let id = current?.id { reader.scrollTo(id) } }
+            .onChange(of: selectedID, initial: true) { if let selectedID { reader.scrollTo(selectedID) } }
         }
         .background(Color(nsColor: .controlBackgroundColor))
     }
@@ -239,6 +282,12 @@ private struct RecentBrowser: View {
                     Image(nsImage: thumbnail).resizable().scaledToFit().padding(4)
                 } else {
                     Image(systemName: "photo").foregroundStyle(.secondary)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if item.isFavorite {
+                    Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow)
+                        .padding(4).background(.black.opacity(0.6), in: Circle())
                 }
             }
             .frame(height: 80)
@@ -298,6 +347,10 @@ private struct RecentBrowser: View {
             Text(L10n.t("Arrows to browse · Space to expand", zh: "方向键浏览 · 空格展开"))
                 .font(.caption).foregroundStyle(.secondary)
             Spacer()
+            if let item = current {
+                HistoryAppBadge(item: item).frame(maxWidth: 130)
+                HistoryFavoriteButton(item: item, history: history)
+            }
             SwiftUI.Button(L10n.t("Manage History", zh: "管理历史")) { controller.manageHistory() }
             Button(L10n.t("⌘C Copy", zh: "⌘C 复制")) { controller.finish(copy: true) }
                 .disabled(current == nil)
