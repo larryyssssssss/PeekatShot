@@ -693,8 +693,8 @@ changes["collage/另存为"] = changes["collage/复制拼图"];
 changes["menu/开始截屏"] = changes["intro/录制快捷键"] = changes["keys/开始截屏"];
 changes["prefs/控件吸附"] = changes["region/控件吸附"];
 changes["pin/折叠缩略图"] = [["91e02a6", "右键菜单可直接折叠。", "右键菜单精简后，通过双击动作折叠和展开。", "Pin/PinWindowController.swift"]];
-changes["scroll/移动控制面板"] = [["工作区", "面板可能被遮罩压暗、挡住点击，拖动背景也不可靠。", "修正浮动窗口层级，标题栏可拖动和双击复位，优先在选区四周避让。", "Capture/ScrollingCaptureController.swift · Capture/ScrollPanelLayout.swift"]];
-changes["scroll/自动滚动"] = [["工作区", "固定向选区中心发送滚轮事件。", "面板挡住中心时改用选区剩余空间，避免把滚轮事件发给面板。", "Capture/ScrollPanelLayout.swift"]];
+changes["scroll/移动控制面板"] = [["v1.2.1", "面板可能被遮罩压暗、挡住点击，拖动背景也不可靠。", "修正浮动窗口层级，标题栏可拖动和双击复位，优先在选区四周避让。", "Capture/ScrollingCaptureController.swift · Capture/ScrollPanelLayout.swift"]];
+changes["scroll/自动滚动"] = [["v1.2.1", "固定向选区中心发送滚轮事件。", "面板挡住中心时改用选区剩余空间，避免把滚轮事件发给面板。", "Capture/ScrollPanelLayout.swift"]];
 changes["scroll/查看接缝"] = [["v1.0.0 → v1.1.1", "只能查看长图整体预览。", "可切换到接缝附近检查重复和漏行，再返回全图。", "Capture/ScrollingCaptureController.swift"]];
 changes["history/选择记录"] = changes["history/拼图"] = [["v1.0.0 → v1.1.1", "历史窗口一次选中一张图片。", "按住 ⌘ 或 ⇧ 多选，再点拼图，按时间顺序加入。", "UI/HistoryWindow.swift"]];
 changes["general/保留可编辑工程"] = [
