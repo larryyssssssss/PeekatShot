@@ -642,7 +642,7 @@ const changes = {
   ],
   "region/控件吸附": [
     [
-      "工作区",
+      "v1.2.2",
       "依赖应用层级或网页轮廓和文字识别，浅色消息气泡可能并入相邻段落。",
       "优先吸附连通的独立背景色块。短消息和圆角卡片不再依赖识别出多行文字，减少误选整页。",
       "Services/ColorBlockDetector.swift · Services/WindowDetector.swift · Capture/CaptureCanvasView.swift",
