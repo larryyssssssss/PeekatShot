@@ -34,6 +34,10 @@ final class ScrollPanelTests: XCTestCase {
 
     @MainActor
     func testPanelRemainsAboveMaskAndReceivesDragResetAndEscape() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["GITHUB_ACTIONS"] == "true" || env["PEEKAT_RUN_WINDOW_TESTS"] == "1" else {
+            throw XCTSkip("Requires an isolated desktop for the visible scroll panels")
+        }
         let app = NSApplication.shared
         guard let screen = NSScreen.main else { throw XCTSkip("No window server") }
         let ctx = try XCTUnwrap(CGContext(data: nil, width: 800, height: 480, bitsPerComponent: 8,
@@ -80,5 +84,33 @@ final class ScrollPanelTests: XCTestCase {
         XCTAssertFalse(controller.isActive)
         XCTAssertFalse(mask.isVisible)
         XCTAssertFalse(panel.isVisible)
+    }
+}
+
+extension ScrollPanelTests {
+    func testAutoScrollWaitsForMotionAndRecoversFromAnimation() {
+        var pacing = ScrollCapturePacing()
+        XCTAssertEqual(pacing.observe(.unchanged, automatic: true), .scroll)
+        for input in [ScrollCapturePacing.Input.noFrame, .unchanged, .unmatched, .noFrame, .unmatched, .joined] {
+            XCTAssertEqual(pacing.observe(input, automatic: true), .wait)
+        }
+        XCTAssertEqual(pacing.stepDivisor, 8)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .scroll)
+        for _ in 1...7 { XCTAssertEqual(pacing.observe(.unchanged, automatic: true), .wait) }
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .checkEnd)
+    }
+
+    func testUncertainSeamNeverTriggersAnotherScroll() {
+        var pacing = ScrollCapturePacing()
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: false), .wait)
+        pacing.adjustStep(addedPixels: 300, viewportHeight: 600)
+        XCTAssertEqual(pacing.stepDivisor, 8)
+        XCTAssertEqual(pacing.observe(.unmatched, automatic: true), .wait)
+        for _ in 1...3 { XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .wait) }
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .checkOverlap)
+        pacing.resume()
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .wait)
+        XCTAssertEqual(pacing.observe(.joined, automatic: true), .wait)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .scroll)
     }
 }

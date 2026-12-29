@@ -36,3 +36,51 @@ final class ScrollStitchTests: XCTestCase {
         else { return XCTFail("Unexpected classification") }
     }
 }
+
+extension ScrollStitchTests {
+    func testLargeStepAndShortFinalStepPreserveAllRows() throws {
+        let offsets = [0, 120, 164, 288, 293]
+        let frames = try offsets.map { try viewport($0) }
+        for direction in [ImageStitcher.Direction.down, .up] {
+            let order = direction == .down ? Array(frames.indices) : Array(frames.indices.reversed())
+            var result = frames[order[0]]
+            for (i, j) in zip(order, order.dropFirst()) {
+                guard case .joined(let joined) = ImageStitcher.stitch(
+                    base: result, nextFrame: frames[j], previous: frames[i], direction: direction
+                ) else { return XCTFail("Missed frame at offset \(offsets[j])") }
+                XCTAssertEqual(joined.addedPixels, abs(offsets[j] - offsets[i]))
+                result = joined.image
+            }
+            XCTAssertEqual(result.height, 493)
+            for (i, frame) in frames.enumerated() {
+                let region = try XCTUnwrap(result.cropping(to: CGRect(x: 0, y: offsets[i], width: 64, height: 200)))
+                XCTAssertEqual(try pixels(region), try pixels(frame))
+            }
+        }
+    }
+
+    private func pixels(_ image: CGImage) throws -> Data {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 64, height: 200, bitsPerComponent: 8, bytesPerRow: 256,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: 64, height: 200))
+        return Data(bytes: try XCTUnwrap(ctx.data), count: 256 * 200)
+    }
+
+    func testSparseCardsAndAmbiguousRepeatedRows() throws {
+        func cards(_ offset: Int, repeated: Bool) throws -> CGImage {
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 64, height: 200, bitsPerComponent: 8, bytesPerRow: 256,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 200))
+            for y in stride(from: 0, to: 400, by: 33) {
+                ctx.setFillColor(gray: repeated ? 0.3 : CGFloat(y % 73) / 100, alpha: 1)
+                ctx.fill(CGRect(x: 10, y: 199 - y + offset, width: repeated ? 28 : 20 + y % 27, height: 4))
+            }
+            return try XCTUnwrap(ctx.makeImage())
+        }
+        guard case .joined(let joined) = ImageStitcher.stitch(base: try cards(0, repeated: false), nextFrame: try cards(118, repeated: false)),
+              case .unmatched = ImageStitcher.stitch(base: try cards(0, repeated: true), nextFrame: try cards(22, repeated: true))
+        else { return XCTFail("Require a unique visual match") }
+        XCTAssertEqual(joined.addedPixels, 118)
+    }
+}

@@ -24,7 +24,8 @@ final class ScrollingCaptureController {
     private var isAdjusting = true
     private var isAutoScrolling = false
     private var isStitching = false
-    private var idleTickCount = 0
+    private var pacing = ScrollCapturePacing()
+    private var needsLiveAnchor = false
 
     private var targetScreenFrame: CGRect = .zero
     private var targetLocalRect: CGRect = .zero
@@ -64,7 +65,7 @@ final class ScrollingCaptureController {
         isAdjusting = true
         isAutoScrolling = false
         frameCount = 1
-        idleTickCount = 0
+        pacing = ScrollCapturePacing()
         latestFrameBox.clear()
 
         guard updateInitialCropFromRect(localRect) else {
@@ -102,9 +103,10 @@ final class ScrollingCaptureController {
 
         isAdjusting = false
         frameCount = 1
-        idleTickCount = 0
+        pacing = ScrollCapturePacing()
         latestFrameBox.clear()
 
+        needsLiveAnchor = autoScroll
         lastFrame = initialImg
         overlayView?.isAdjusting = false
         overlayView?.needsDisplay = true
@@ -148,6 +150,7 @@ final class ScrollingCaptureController {
                 config.width = max(pixelWidth, 16)
                 config.height = max(pixelHeight, 16)
                 config.scalesToFit = false
+                config.captureResolution = .best
                 config.showsCursor = false
                 config.minimumFrameInterval = CMTime(value: 1, timescale: 8)
                 config.pixelFormat = kCVPixelFormatType_32BGRA
@@ -244,7 +247,7 @@ final class ScrollingCaptureController {
             onManualScroll: { [weak self] in
                 guard let self else { return }
                 if self.isAdjusting { self.lockRegionAndStartCapture(autoScroll: false) }
-                else { self.panelState.warning = nil; self.waitingTicks = 0 }
+                else { self.panelState.warning = nil; self.pacing.resume() }
             },
             onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
             refresh: { [weak self] in self?.updateControlUI() },
@@ -286,15 +289,37 @@ final class ScrollingCaptureController {
     private func performStitchTick() {
         guard !isAdjusting, !isStitching, panelState.warning == nil,
               let currentBase = stitchedImage else { return }
-        guard let nextFrame = latestFrameBox.takeLatest() else {
-            // 静止页面可能没有新帧，不能把无输出判定为触底。
-            waitingTicks += 1
-            if isAutoScrolling && waitingTicks >= 8 {
-                pause(L10n.t("No new frames received. Check the region or resume manually.", zh: "未收到新画面，请检查滚动区域或手动续接。"))
+        if isAutoScrolling, let panel = controlWindow,
+           panel.frame.insetBy(dx: -12, dy: -12).contains(NSEvent.mouseLocation) {
+            isAutoScrolling = false
+            updateControlUI()
+        }
+        guard stream != nil else { return }
+        let nextFrame: CGImage
+        switch latestFrameBox.takeLatest(settle: isAutoScrolling) {
+        case .settling: return
+        case .empty:
+            if needsLiveAnchor {
+                waitingTicks += 1
+                if waitingTicks >= 10 {
+                    pause(L10n.t("No initial frame. Select the region again.", zh: "未收到首帧，请重新框选。"))
+                }
+            } else {
+                handleProgress(.noFrame)
             }
             return
+        case .ready(let frame): nextFrame = frame
         }
-        waitingTicks = 0
+        // The frozen picker and live stream can differ in cursor, focus and color.
+        // Auto mode hasn't moved yet, so anchor directly to the first live frame.
+        if needsLiveAnchor {
+            needsLiveAnchor = false
+            lastFrame = nextFrame
+            stitchedImage = nextFrame
+            updateControlUI()
+            handleProgress(.unchanged)
+            return
+        }
         isStitching = true
         let box = latestFrameBox, old = lastFrame, direction = panelState.direction
         Task { [weak self] in
@@ -308,18 +333,14 @@ final class ScrollingCaptureController {
                 self.stitchedImage = result.image
                 self.lastFrame = nextFrame
                 self.frameCount += 1
-                self.idleTickCount = 0
+                self.pacing.adjustStep(addedPixels: result.addedPixels, viewportHeight: nextFrame.height)
+                self.handleProgress(.joined)
                 self.panelState.seamY = result.seamY
                 self.updateControlUI()
             case .unchanged:
-                if self.isAutoScrolling {
-                    self.idleTickCount += 1
-                    if self.idleTickCount >= 6 {
-                        self.pause(L10n.t("No change detected. Check whether you reached the end.", zh: "画面未变化，请检查是否到达边界。"))
-                    }
-                }
+                self.handleProgress(.unchanged)
             case .unmatched:
-                self.pause(L10n.t("Could not align the images. Scroll back to overlap the preview, then resume manually.", zh: "接缝未匹配。请退回到与预览重叠的位置，再点手动续接。"))
+                self.handleProgress(.unmatched)
             case .invalidSize:
                 self.pause(L10n.t("The capture size changed. Save the current result and select a new region.", zh: "画面尺寸变化，请保存已有部分并重新框选。"))
             case .limit:
@@ -327,7 +348,17 @@ final class ScrollingCaptureController {
             case .renderFailed:
                 self.pause(L10n.t("Image processing failed. The previous result is available while you retry.", zh: "图像处理失败，已保留上次结果，可重试。"))
             }
-            if self.isAutoScrolling { self.sendSyntheticScroll() }
+        }
+    }
+
+    private func handleProgress(_ input: ScrollCapturePacing.Input) {
+        switch pacing.observe(input, automatic: isAutoScrolling) {
+        case .wait: break
+        case .scroll: sendSyntheticScroll()
+        case .checkEnd:
+            pause(L10n.t("No movement. Check the end of the page or the selected region.", zh: "画面已停止移动，请确认是否到底或选区能否滚动。"))
+        case .checkOverlap:
+            pause(L10n.t("Scroll back until some of the preview is visible, then resume manually.", zh: "暂时无法对齐，已保留长图。请回滚到能看到部分预览内容的位置，再点手动续接。"))
         }
     }
 
@@ -350,7 +381,7 @@ final class ScrollingCaptureController {
         }
 
         guard let quartzPt = autoScrollPoint() else { return }
-        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: (panelState.direction == .up ? 1 : -1) * Int32(min(140, max(1, targetLocalRect.height / 3))), wheel2: 0, wheel3: 0) {
+        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: (panelState.direction == .up ? 1 : -1) * Int32(min(100, max(1, targetLocalRect.height / CGFloat(pacing.stepDivisor)))), wheel2: 0, wheel3: 0) {
             scrollEvt.location = quartzPt
             scrollEvt.post(tap: .cghidEventTap)
         }
@@ -398,10 +429,10 @@ final class ScrollingCaptureController {
         panelState.warning = nil
         waitingTicks = 0
         isAutoScrolling = true
-        idleTickCount = 0
+        pacing.resume()
         guard let quartzPt = autoScrollPoint() else { return }
         CGWarpMouseCursorPosition(quartzPt)
-        if stream != nil { sendSyntheticScroll() }
+        // The timer processes queued frames before the next wheel event.
     }
 
     private func promptAccessibilityForAutoScroll() {
@@ -919,19 +950,27 @@ private final class ScrollDimMaskView: NSView {
 private final class LatestFrameBox: @unchecked Sendable {
     private let lock = NSLock()
     private var frame: CGImage?
+    private var firstArrival: TimeInterval = 0
+    private var lastArrival: TimeInterval = 0
+    enum Sample { case empty, settling, ready(CGImage) }
 
     func set(_ img: CGImage) {
         lock.lock()
+        lastArrival = ProcessInfo.processInfo.systemUptime
+        if frame == nil { firstArrival = lastArrival }
         frame = img
         lock.unlock()
     }
 
-    func takeLatest() -> CGImage? {
+    func takeLatest(settle: Bool) -> Sample {
         lock.lock()
         defer { lock.unlock() }
-        let f = frame
+        guard let f = frame else { return .empty }
+        let now = ProcessInfo.processInfo.systemUptime
+        // At 8 fps, wait longer than one frame but bound the delay on animated pages.
+        if settle && now - lastArrival < 0.16 && now - firstArrival < 0.55 { return .settling }
         frame = nil
-        return f
+        return .ready(f)
     }
 
     func clear() {
@@ -952,6 +991,9 @@ private final class ScrollStreamOutput: NSObject, SCStreamOutput, @unchecked Sen
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen,
               CMSampleBufferIsValid(sampleBuffer),
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = attachments.first?[.status] as? Int,
+              SCFrameStatus(rawValue: status) == .complete,
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)

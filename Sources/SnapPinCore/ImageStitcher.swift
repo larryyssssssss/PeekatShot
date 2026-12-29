@@ -33,35 +33,9 @@ public enum ImageStitcher {
         else { return .renderFailed }
         let a = direction == .down ? old : new
         let b = direction == .down ? new : old
-        let margin = max(h / 7, 4)
-        let minMatch = max(h / 6, 12)
-        let maxShift = h - 2 * margin - minMatch
-        let baseline = meanAbsoluteDiff(a: a, aStartRow: margin, b: b, bStartRow: margin, rowCount: h - 2 * margin)
-        if baseline < 0.4 { return .unchanged }
-
-        // 每个整数偏移采样多处，避免只靠单个空白条带或跳过奇数行。
-        var candidates: [(shift: Int, score: Double)] = []
-        for shift in 1...maxShift {
-            let length = h - 2 * margin - shift
-            var sampled = 0.0
-            for i in 0..<16 {
-                let row = margin + (i * (length - 1)) / 15
-                sampled += meanAbsoluteDiff(a: a, aStartRow: row + shift, b: b, bStartRow: row, rowCount: 1)
-            }
-            if sampled / 16 < min(9, baseline) { candidates.append((shift, sampled / 16)) }
-        }
-        candidates.sort { $0.score < $1.score }
-        var best: (shift: Int, score: Double)?
-        for candidate in candidates.prefix(16) {
-            let shift = candidate.shift
-            let score = meanAbsoluteDiff(a: a, aStartRow: margin + shift, b: b, bStartRow: margin,
-                                         rowCount: h - 2 * margin - shift)
-            guard score < min(7.5, baseline * 0.7) else { continue }
-            if let prior = best, abs(score - prior.score) < 0.05, abs(shift - prior.shift) > 2,
-               score < 0.05 { return .unmatched }
-            if best == nil || score < best!.score { best = (shift, score) }
-        }
-        guard let shift = best?.shift else { return .unmatched }
+        guard let movement = displacement(from: a, to: b) else { return .unmatched }
+        if movement == 0 { return .unchanged }
+        let shift = movement
         let finalH = base.height + shift
         guard finalH <= maxHeight, w <= 96_000_000 / finalH else { return .limit }
         let overlap = h - shift
@@ -83,7 +57,55 @@ public enum ImageStitcher {
         let pixels: [UInt8]
     }
 
-    /// 将图像水平降采样到最多 96 列灰度图，使单帧比对在 < 2ms 内完成
+    // Match changes between adjacent rows. Blank rows contribute no evidence,
+    // even when large areas of white in two unrelated frames line up exactly.
+    private static func displacement(from a: LumaGrid, to b: LumaGrid) -> Int? {
+        let h = a.height
+        let delta = (0..<h).map { meanAbsoluteDiff(a: a, aStartRow: $0, b: b, bStartRow: $0, rowCount: 1) }
+        // Trim stationary headers and footers only where the two frames agree.
+        let start = delta.prefix(h / 5).prefix { $0 < 0.5 }.count
+        let end = h - delta.suffix(h / 5).reversed().prefix { $0 < 0.5 }.count
+        let baseline = delta[start..<end].reduce(0, +) / Double(end - start)
+        guard baseline >= 0.35 else { return 0 }
+        let maxShift = min(h * 3 / 4, end - start - max(12, h / 6))
+        guard maxShift > 0 else { return nil }
+
+        func edges(_ grid: LumaGrid) -> [Double] {
+            (0..<(h - 1)).map { meanAbsoluteDiff(a: grid, aStartRow: $0, b: grid, bStartRow: $0 + 1, rowCount: 1) }
+        }
+        let old = edges(a), new = edges(b)
+        var candidates: [(shift: Int, error: Double)] = []
+        for shift in 1...maxShift {
+            var error = 0.0, signal = 0.0
+            for y in start..<(end - shift - 1) {
+                let x = old[y + shift], z = new[y]
+                error += abs(x - z)
+                signal += x + z
+            }
+            if signal > 4, error < signal * 0.55 {
+                candidates.append((shift, error / signal))
+            }
+        }
+        candidates.sort { $0.error < $1.error }
+        var best: (shift: Int, score: Double)?
+        var runnerUp = Double.infinity
+        for candidate in candidates.prefix(16) {
+            let shift = candidate.shift, count = end - start - shift
+            let score = meanAbsoluteDiff(a: a, aStartRow: start + shift, b: b, bStartRow: start, rowCount: count)
+            guard score < min(7.5, baseline * 0.55) else { continue }
+            let cost = score + candidate.error
+            if cost < (best?.score ?? .infinity) {
+                runnerUp = best?.score ?? .infinity
+                best = (shift, cost)
+            } else {
+                runnerUp = min(runnerUp, cost)
+            }
+        }
+        guard let best, runnerUp > best.score * 1.1 + 0.05 else { return nil }
+        return best.shift
+    }
+
+    /// 将图像水平降采样到最多 96 列灰度图
     private static func extractLumaRows(from image: CGImage) -> LumaGrid? {
         let cols = min(image.width, 96)
         let h = image.height
