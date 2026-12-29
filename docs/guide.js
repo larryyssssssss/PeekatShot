@@ -308,6 +308,10 @@ function base() {
       [x + 35, 450],
     ]);
   }
+  c.fillStyle = "#eef0ed";
+  c.beginPath();
+  c.roundRect(442, 227, 388, 110, 18);
+  c.fill();
   for (let [size, y, t] of [
     ["bold 17px monospace", 75, "FIELD NOTES    /    03"],
     ["bold 51px Georgia", 152, "Lake District"],
@@ -535,6 +539,8 @@ function drawing() {
       ((e.clientY - r.top) * 450) / r.height,
     ];
   }
+  const card = [442, 227, 830, 337];
+  const overCard = (x, y) => x >= card[0] - 5 && x <= card[2] + 5 && y >= card[1] - 5 && y <= card[3] + 5;
   el.onpointerdown = (e) => {
     el.setPointerCapture(e.pointerId);
     let [x, y] = point(e);
@@ -552,10 +558,20 @@ function drawing() {
       num: serial,
       solid: id !== "region" && fill,
     };
-    explain(id, drawActionIndex());
+    explain(id, id === "region" && overCard(x, y) ? 1 : drawActionIndex());
   };
   el.onpointermove = (e) => {
-    if (!m) return;
+    if (!m) {
+      if (id === "region" && (!state.rect || state.rect === card)) {
+        const hover = overCard(...point(e)) ? card : undefined;
+        if (hover !== state.rect) {
+          state.rect = hover;
+          paint();
+          say(hover ? "单击选中整块行程卡片" : panel().actions[0][1]);
+        }
+      }
+      return;
+    }
     [m.u, m.v] = point(e);
     m.path.push([m.u, m.v]);
     paint(m);
@@ -563,7 +579,9 @@ function drawing() {
   el.onpointerup = () => {
     if (!m) return;
     if (id === "region") {
-      state.rect = [m.x, m.y, m.u, m.v];
+      state.rect = overCard(m.x, m.y) && Math.hypot(m.x - m.u, m.y - m.v) < 6
+        ? [...card] : [m.x, m.y, m.u, m.v];
+      paint();
     } else {
       marks.push(m);
       redo = [];
@@ -584,6 +602,12 @@ function drawing() {
     m = null;
     paint();
     return true;
+  };
+  el.onpointerleave = () => {
+    if (id === "region" && !m && state.rect === card) {
+      delete state.rect;
+      paint();
+    }
   };
   el.onpointercancel = cancelDrawing;
 }

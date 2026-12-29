@@ -25,12 +25,14 @@ struct SnapCandidate: Equatable {
         case element
         case content
         case section
+        case colorBlock
         case window
 
         var title: String {
             switch self {
             case .element: return L10n.t("Element", zh: "控件")
             case .content: return L10n.t("Content Area", zh: "内容区")
+            case .colorBlock: return L10n.t("Color Block", zh: "色块")
             case .section: return L10n.t("Page Section", zh: "页面区块")
             case .window: return L10n.t("Window", zh: "窗口")
             }
@@ -43,7 +45,7 @@ struct SnapCandidate: Equatable {
 
     var isAutomaticTarget: Bool {
         switch kind {
-        case .window, .section:
+        case .window, .section, .colorBlock:
             return true
         case .content:
             return localRect.width >= 120 && localRect.height >= 64
@@ -74,6 +76,19 @@ final class WindowDetector {
     struct WebScope: Sendable {
         let windowID: CGWindowID
         let rect: CGRect
+    }
+
+    // A color block is visual evidence and needs neither web-view metadata nor AX permission.
+    func colorBlock(at point: CGPoint, in blocks: [CGRect], screenFrame: CGRect) -> SnapCandidate? {
+        guard let rect = ColorBlockDetector.target(at: point, in: blocks) else { return nil }
+        let quartz = CoordinateConverter.viewLocalToQuartz(
+            localPoint: point, screenAppKitFrame: screenFrame, primaryScreenHeight: primaryScreenHeight)
+        if let front = windows.first(where: { $0.quartzRect.contains(quartz) }) {
+            let window = CoordinateConverter.quartzToViewLocal(
+                quartzRect: front.quartzRect, screenAppKitFrame: screenFrame, primaryScreenHeight: primaryScreenHeight)
+            guard window.insetBy(dx: -2, dy: -2).contains(rect) else { return nil }
+        }
+        return SnapCandidate(kind: .colorBlock, localRect: rect, label: L10n.t("Page", zh: "页面"))
     }
 
     func webScope(at point: CGPoint, screenFrame: CGRect, viewBounds: CGRect) -> WebScope? {

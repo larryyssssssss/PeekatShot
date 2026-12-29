@@ -192,8 +192,9 @@
       defer { settings.enabledSensitiveCategories = old }
       try await press(host.canvas.toolbarView.tourButton(.mosaic), "选择马赛克，展开第二排工具")
       try await press(host.canvas.toolbarView.tourActions["mask"], "点眼睛图标，自动检查图片里的邮箱")
-      for _ in 0..<100 {
-        if !host.canvas.tourScanning { break }
+      // First use of Vision on a clean macOS runner may take longer than six seconds.
+      let deadline = ContinuousClock.now.advanced(by: .seconds(testing ? 60 : 15))
+      while host.canvas.tourScanning && ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 60_000_000)
       }
       guard !host.canvas.tourScanning else { throw TourError.missingControl("privacy scan") }
@@ -490,6 +491,24 @@
         try await tap("history.25", "恢复整图预览")
         try await tap("history.23", "返回历史浏览")
         try await tap("history.21", "查看截图目录入口")
+      case ("region", 2):
+        let settings = AppSettings.shared
+        let previous = settings.enableElementSnapping
+        defer { settings.enableElementSnapping = previous }
+        settings.enableElementSnapping = true
+        host.canvas.resetToIdleHover()
+        let point = CGPoint(x: 560, y: 281)
+        say("悬停到行程文字，检查整张浅色卡片的边缘", 1)
+        try await move(point, in: host.canvas)
+        host.canvas.beginHover(atScreenPoint: CGPoint(x: point.x, y: host.canvas.bounds.height - point.y))
+        try await wait(0.8)
+        try await stroke("单击选中卡片，保留文字周围的留白", [(point.x, point.y)])
+        let rect = host.canvas.tourRect
+        guard abs(rect.minX - 430) <= 2, abs(rect.minY - 253) <= 2,
+              abs(rect.width - 404) <= 3, abs(rect.height - 120) <= 3 else {
+          throw TourError.missingControl("色块范围 " + String(describing: rect))
+        }
+        Book.hit("region.1")
       case ("region", 1):
         host.canvas.resetToIdleHover()
         try await move(CGPoint(x: 290, y: 376), in: host.canvas)

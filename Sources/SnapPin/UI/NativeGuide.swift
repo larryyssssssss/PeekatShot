@@ -217,7 +217,7 @@
       let pages = verifiesPages || verifiesTours ? selectedVerificationPages() : nil
       NSApp.setActivationPolicy(.regular)
       L10n.currentSetting = .zhHans
-      AppSettings.shared.enableElementSnapping = false
+      AppSettings.shared.enableElementSnapping = true
       AppSettings.shared.enableWindowSnapping = true
       AppSettings.shared.hasConfiguredPrivacyRedaction = true
       if let url = Bundle.main.url(forResource: "PeekatIcon", withExtension: "png") {
@@ -480,6 +480,7 @@
       label("WEEKEND    /    02", 451, 133, 13, 0x32766c, .bold)
       label("湖区徒步计划", 449, 161, 35, 0x153f39, .bold)
       label("周六  ·  轻徒步  ·  全程 8.5 公里", 451, 223, 15, 0x536a64)
+      box(430, 253, 404, 120, 0xf0f1ed, 18)
       for (i, row) in ["09:30     湖畔集合，领取路线图", "11:00     沿松林小径前往观景台", "14:00     返回码头，乘船游湖"]
         .enumerated()
       {

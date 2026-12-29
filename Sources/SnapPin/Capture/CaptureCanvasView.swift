@@ -60,6 +60,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
     private var pendingHoverTarget: SnapCandidate?
     private var hoverSwitchTask: Task<Void, Never>?
     private var pageSections: [CGWindowID: [SnapCandidate]] = [:]
+    private var colorBlocks: [CGRect] = []
     private var scanningPage = false
     private var isFocusLocked: Bool = false
     private var selectionRect: CGRect = .zero {
@@ -108,6 +109,20 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
         super.init(frame: frame)
         self.wantsLayer = true
         setupToolbar()
+        if AppSettings.shared.enableElementSnapping {
+            let image = capture.cgImage, size = capture.screenFrame.size
+            Task { [weak self] in
+                let blocks = await Task.detached(priority: .userInitiated) {
+                    ColorBlockDetector.detect(in: image, size: size)
+                }.value
+                guard let self, !blocks.isEmpty else { return }
+                self.colorBlocks = blocks
+                if case .idleHover = self.phase, !self.isFocusLocked, let point = self.hoverPoint {
+                    self.updateHoverTargets(at: point)
+                    self.needsDisplay = true
+                }
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -321,13 +336,21 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                 scanPageSections(in: scope)
             }
         }
+        let block = settings.enableElementSnapping
+            ? detector.colorBlock(at: point, in: colorBlocks, screenFrame: capture.screenFrame)
+            : nil
+        if let block {
+            hoverHierarchy.removeAll { $0.localRect == block.localRect }
+            hoverHierarchy.append(block)
+            hoverHierarchy.sort { $0.localRect.width * $0.localRect.height < $1.localRect.width * $1.localRect.height }
+        }
         if let manuallyChosenTarget, hoverHierarchy.contains(manuallyChosenTarget) {
             return
         }
         manuallyChosenTarget = nil
-        let target = hoverHierarchy.first(where: { $0.kind == .section }) ??
+        let target = block ?? hoverHierarchy.first(where: { $0.kind == .section }) ??
             hoverHierarchy.first(where: \.isAutomaticTarget)
-        if immediate || hoveredCandidate == nil || target == nil || target == hoveredCandidate {
+        if block != nil || immediate || hoveredCandidate == nil || target == nil || target == hoveredCandidate {
             cancelPendingHover()
             hoveredCandidate = target
         } else if pendingHoverTarget != target {
@@ -444,7 +467,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
             if !isFocusLocked {
                 let visibleTarget = hoveredCandidate
                 updateHoverTargets(at: pt, immediate: true)
-                if let visibleTarget, hoverHierarchy.contains(visibleTarget) {
+                if let visibleTarget, hoverHierarchy.contains(visibleTarget), hoveredCandidate?.kind != .colorBlock {
                     hoveredCandidate = visibleTarget
                 }
             }
@@ -1655,7 +1678,7 @@ final class CaptureCanvasView: NSView, NSTextViewDelegate {
                     if isFocusLocked { return .systemOrange }
                     switch hoveredCandidate?.kind {
                     case .element: return .systemTeal
-                    case .content, .section: return .systemCyan
+                    case .content, .section, .colorBlock: return .systemCyan
                     case .window:  return .systemBlue
                     case .none: return .systemIndigo
                     }
