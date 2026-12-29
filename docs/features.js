@@ -700,8 +700,8 @@ changes["menu/开始截屏"] = changes["intro/录制快捷键"] = changes["keys/
 changes["prefs/控件吸附"] = changes["region/控件吸附"];
 changes["pin/折叠缩略图"] = [["91e02a6", "右键菜单可直接折叠。", "右键菜单精简后，通过双击动作折叠和展开。", "Pin/PinWindowController.swift"]];
 changes["scroll/移动控制面板"] = [["v1.2.1", "面板可能被遮罩压暗、挡住点击，拖动背景也不可靠。", "修正浮动窗口层级，标题栏可拖动和双击复位，优先在选区四周避让。", "Capture/ScrollingCaptureController.swift · Capture/ScrollPanelLayout.swift"]];
-changes["scroll/自动滚动"] = [["工作区", "收到一帧就继续滚动，遇到一次对齐失败立即暂停。", "用实时首帧起步，等待画面稳定再拼接。遇到临时动画先等新帧，位移过大时缩小步长，避免跳行。", "Capture/ScrollingCaptureController.swift · Capture/ScrollCapturePacing.swift"], ["v1.2.1", "固定向选区中心发送滚轮事件。", "面板挡住中心时改用选区剩余空间，避免把滚轮事件发给面板。", "Capture/ScrollPanelLayout.swift"]];
-changes["scroll/手动续接"] = [["工作区", "按固定范围寻找重叠，位移较大时可能漏掉真实接缝。", "比较相邻行的变化并复核重叠像素，无法唯一定位时保留已有结果，避免误拼。", "SnapPinCore/ImageStitcher.swift"]];
+changes["scroll/自动滚动"] = [["v1.2.3", "收到一帧就继续滚动，遇到一次对齐失败立即暂停。", "用实时首帧起步，等待画面稳定再拼接。遇到临时动画先等新帧，位移过大时缩小步长，避免跳行。", "Capture/ScrollingCaptureController.swift · Capture/ScrollCapturePacing.swift"], ["v1.2.1", "固定向选区中心发送滚轮事件。", "面板挡住中心时改用选区剩余空间，避免把滚轮事件发给面板。", "Capture/ScrollPanelLayout.swift"]];
+changes["scroll/手动续接"] = [["v1.2.3", "按固定范围寻找重叠，位移较大时可能漏掉真实接缝。", "比较相邻行的变化并复核重叠像素，无法唯一定位时保留已有结果，避免误拼。", "SnapPinCore/ImageStitcher.swift"]];
 changes["scroll/查看接缝"] = [["v1.0.0 → v1.1.1", "只能查看长图整体预览。", "可切换到接缝附近检查重复和漏行，再返回全图。", "Capture/ScrollingCaptureController.swift"]];
 changes["history/选择记录"] = changes["history/拼图"] = [["v1.0.0 → v1.1.1", "历史窗口一次选中一张图片。", "按住 ⌘ 或 ⇧ 多选，再点拼图，按时间顺序加入。", "UI/HistoryWindow.swift"]];
 changes["general/保留可编辑工程"] = [
