@@ -1,50 +1,64 @@
 import Foundation
 
-/// A decision is made once per capture tick (220 ms), after processing any available frame.
-/// Never issue another wheel event while a previous step or an uncertain seam is pending.
+/// Timeouts use the monotonic clock, independent of frame rate and stitching cost.
 struct ScrollCapturePacing {
     enum Input { case joined, unchanged, unmatched, noFrame }
-    enum Action: Equatable { case wait, scroll, checkEnd, checkOverlap }
+    enum Action: Equatable { case wait, scroll, ready, checkRegion, checkOverlap }
 
-    private var awaitingMotion = false
-    private var idleTicks = 0
-    private var uncertainTicks = 0
-    private(set) var stepDivisor = 5
+    static let tick: TimeInterval = 0.06
+    static let streamFPS: Int32 = 16
+    static let quietPeriod: TimeInterval = 0.085
+    static let maxSettle: TimeInterval = 0.28
+    private var requestedAt: TimeInterval?
+    private var uncertainSince: TimeInterval?
+    private var hasProgress = false
+    private var fraction = 0.25
+    private var maxPoints = 210.0
 
-    mutating func observe(_ input: Input, automatic: Bool) -> Action {
+    func stepPoints(height: CGFloat) -> Int32 {
+        Int32(max(1, min(maxPoints, height * fraction)))
+    }
+
+    mutating func observe(_ input: Input, automatic: Bool,
+                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Action {
         if input == .joined {
-            uncertainTicks = 0
-            awaitingMotion = false
-            idleTicks = 0
-            // Allow one more tick for the tail of a smooth scroll.
+            hasProgress = true
+            uncertainSince = nil
+            requestedAt = nil
+            // Leave a tick for any trailing animation before issuing the next step.
             return .wait
         }
-        if input == .unmatched || (input == .noFrame && uncertainTicks > 0) {
-            uncertainTicks += 1
-            stepDivisor = 8
-            return uncertainTicks >= 5 ? .checkOverlap : .wait
+        if input == .unmatched || (input == .noFrame && uncertainSince != nil) {
+            let start = uncertainSince ?? now
+            uncertainSince = start
+            fraction = 0.125
+            maxPoints = 100
+            return now - start >= 1 ? .checkOverlap : .wait
         }
-        uncertainTicks = 0
+        uncertainSince = nil
         guard automatic else { return .wait }
-        if awaitingMotion {
-            idleTicks += 1
-            return idleTicks >= 8 ? .checkEnd : .wait
+        if let requestedAt {
+            guard now - requestedAt >= 1.05 else { return .wait }
+            return hasProgress ? .ready : .checkRegion
         }
-        awaitingMotion = true
+        requestedAt = now
         return .scroll
     }
 
-    mutating func resume() {
-        // A failed seam must be resolved before advancing, including after a pause.
-        if uncertainTicks > 0 {
-            uncertainTicks = 1
-        } else {
-            awaitingMotion = false
-        }
-        idleTicks = 0
+    mutating func resume(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if uncertainSince != nil { uncertainSince = now }
+        requestedAt = nil
     }
 
     mutating func adjustStep(addedPixels: Int, viewportHeight: Int) {
-        if addedPixels * 3 > viewportHeight { stepDivisor = 8 }
+        // A target may amplify wheel events. Keep roughly two thirds of the page in common.
+        let moved = Double(addedPixels) / Double(viewportHeight)
+        if moved > 0.40 {
+            fraction = max(0.10, fraction * 0.30 / moved)
+            maxPoints = max(64, maxPoints * 0.30 / moved)
+        } else if moved < 0.30 {
+            fraction = min(0.33, fraction + 0.04)
+            maxPoints = min(320, maxPoints + 40)
+        }
     }
 }

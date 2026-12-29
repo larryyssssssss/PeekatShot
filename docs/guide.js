@@ -110,7 +110,7 @@ function explain(k, i) {
 function go(k, i = 0, back = false) {
   if (k === "edit" && id !== "edit") {
     original = marks.slice();
-    state.from = id === "pin" ? "pin" : "history";
+    state.from = id === "pin" || id === "scroll" ? id : "history";
   }
   if (!back && k !== id && !$("window").hidden) trail.push([id, index]);
   document.onkeydown = null;
@@ -663,12 +663,13 @@ function scene() {
     s =
       '宽 <input id="w" type=number min=1 value=900 style="width:95px"> 高 <input id="h" type=number min=1 value=450 style="width:95px"> px';
   if (id === "export") s = exportDemo();
-  if (id === "scroll") s = `<div id="scroll-stage" style="position:relative;height:208px;background:#a6b5b2;border-radius:8px;overflow:hidden">
+  if (id === "scroll") s = `<div id="scroll-stage" style="position:relative;height:236px;background:#a6b5b2;border-radius:8px;overflow:hidden">
     <div style="position:absolute;inset:10px 36% 10px 12px;background:white;border:2px solid #069dc2;padding:14px;text-align:left;line-height:2">湖区徒步计划<br>09:30 湖边散步<br>14:00 森林小径</div>
     <div id="scroll-panel" style="position:absolute;right:8px;top:12px;width:min(176px,94%);padding:10px;background:#20282e;color:white;border-radius:10px">
       <div id="scroll-grip" style="cursor:grab;user-select:none;touch-action:none;padding:4px;font-weight:600">✥　滚动长截图</div>
       <div id="frames" style="padding:8px;overflow-wrap:anywhere;font-size:12px"></div>
-      <button onclick="act(2)">手动滚动</button>
+      <div style="display:flex;gap:4px;justify-content:center"><button id="scroll-manual" onclick="act(frames>1?5:2)">手动滚动</button><button id="scroll-auto" onclick="act(3)">自动滚动</button></div>
+      <div style="display:flex;gap:4px;justify-content:center;margin-top:8px"><button onclick="act(13)">编辑</button><button onclick="act(9)">保存</button><button onclick="act(7)">复制</button></div>
     </div></div>`;
   if (id === "record") s = '<h1 id="clock">● 00:00</h1>';
   if (id === "intro")
@@ -1143,14 +1144,19 @@ function decorate() {
     );
   if (id === "translation")
     $("queue").textContent = slots.join(" → ") || "仅本地翻译";
-  if (id === "scroll")
+  if (id === "scroll") {
+    $("scroll-grip").textContent = state.scrollReady ? "✓　长图已就绪" : "✥　滚动长截图";
+    $("scroll-stage").style.background = state.scrollReady ? "#e0ebe9" : "#a6b5b2";
+    $("scroll-auto").textContent = state.scrollReady ? "继续滚动" : "自动滚动";
+    $("scroll-manual").textContent = frames > 1 ? "手动续接" : "手动滚动";
     $("frames").textContent =
       "已拼 " +
       frames +
       " 帧　" +
       (val(6) === "接缝"
         ? "检查第 " + Math.max(1, frames - 1) + " 处接缝"
-        : "全图预览　" + "▰ ".repeat(Math.min(15, frames)));
+        : "全图预览　" + "▰ ".repeat(Math.min(6, frames)));
+  }
 }
 function startTimer() {
   clearInterval(timer);
@@ -1263,13 +1269,21 @@ function act(i) {
         break;
       case "auto":
         clearInterval(timer);
+        state.scrollReady = false;
+        const end = frames + 5;
         timer = setInterval(() => {
           frames++;
+          if (frames >= end) {
+            clearInterval(timer);
+            state.scrollReady = true;
+            say("长图已就绪，可编辑、保存、复制或继续滚动。");
+          }
           decorate();
-          if (frames >= 15) clearInterval(timer);
-        }, 700);
+        }, 300);
         break;
       case "frame":
+        clearInterval(timer);
+        state.scrollReady = false;
         frames++;
         break;
       case "pause":

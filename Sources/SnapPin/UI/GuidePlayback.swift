@@ -39,7 +39,7 @@
       case "pinprefs": return ["贴图阴影", "双击操作"]
       case "providers": return ["查找模型", "测试连接与分配"]
       case "access": return ["权限检查", "重新进入引导"]
-      case "scroll": return ["滚动与接缝", "美化长图"]
+      case "scroll": return ["滚动与接缝", "美化长图", "自动滚动后编辑", "自动滚动后保存"]
       case "rules": return ["配置检测类型", "敏感词与遮挡"]
       case "translate": return ["原文与查词", "整理与重译"]
       case "record": return ["暂停与继续", "导出动图或视频"]

@@ -88,29 +88,50 @@ final class ScrollPanelTests: XCTestCase {
 }
 
 extension ScrollPanelTests {
-    func testAutoScrollWaitsForMotionAndRecoversFromAnimation() {
+    func testNoMotionIsNotCompletion() {
         var pacing = ScrollCapturePacing()
-        XCTAssertEqual(pacing.observe(.unchanged, automatic: true), .scroll)
-        for input in [ScrollCapturePacing.Input.noFrame, .unchanged, .unmatched, .noFrame, .unmatched, .joined] {
-            XCTAssertEqual(pacing.observe(input, automatic: true), .wait)
+        XCTAssertEqual(pacing.observe(.unchanged, automatic: true, now: 0), .scroll)
+        for tick in 1...16 {
+            XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: Double(tick) * ScrollCapturePacing.tick), .wait)
         }
-        XCTAssertEqual(pacing.stepDivisor, 8)
-        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .scroll)
-        for _ in 1...7 { XCTAssertEqual(pacing.observe(.unchanged, automatic: true), .wait) }
-        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .checkEnd)
+        XCTAssertEqual(pacing.observe(.unchanged, automatic: true, now: 1.1), .checkRegion)
+    }
+
+    func testOnlyConfirmedMotionCanFinishAndResume() {
+        var pacing = ScrollCapturePacing()
+        XCTAssertEqual(pacing.observe(.unchanged, automatic: true, now: 0), .scroll)
+        XCTAssertEqual(pacing.observe(.joined, automatic: true, now: 0.2), .wait)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: 0.26), .scroll)
+        XCTAssertEqual(pacing.observe(.unchanged, automatic: true, now: 0.7), .wait)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: 1.4), .ready)
+        pacing.resume(now: 4)
+        XCTAssertEqual(pacing.observe(.unchanged, automatic: true, now: 4.2), .scroll)
+        XCTAssertEqual(pacing.observe(.joined, automatic: false, now: 4.4), .wait)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: false, now: 9), .wait)
+    }
+
+    func testAdaptiveSpeedKeepsOverlapAndSlowsAfterAmplification() {
+        var pacing = ScrollCapturePacing()
+        XCTAssertEqual(pacing.stepPoints(height: 750), 187)
+        for _ in 0..<5 { pacing.adjustStep(addedPixels: 375, viewportHeight: 1500) }
+        XCTAssertEqual(pacing.stepPoints(height: 750), 247)
+        XCTAssertEqual(pacing.stepPoints(height: 1400), 320)
+        pacing.adjustStep(addedPixels: 840, viewportHeight: 1500)
+        XCTAssertLessThan(pacing.stepPoints(height: 750), 150)
+        XCTAssertLessThanOrEqual(pacing.stepPoints(height: 120), 40)
+        XCTAssertGreaterThan(ScrollCapturePacing.quietPeriod, 1 / Double(ScrollCapturePacing.streamFPS))
     }
 
     func testUncertainSeamNeverTriggersAnotherScroll() {
         var pacing = ScrollCapturePacing()
-        XCTAssertEqual(pacing.observe(.noFrame, automatic: false), .wait)
-        pacing.adjustStep(addedPixels: 300, viewportHeight: 600)
-        XCTAssertEqual(pacing.stepDivisor, 8)
-        XCTAssertEqual(pacing.observe(.unmatched, automatic: true), .wait)
-        for _ in 1...3 { XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .wait) }
-        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .checkOverlap)
-        pacing.resume()
-        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .wait)
-        XCTAssertEqual(pacing.observe(.joined, automatic: true), .wait)
-        XCTAssertEqual(pacing.observe(.noFrame, automatic: true), .scroll)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: false, now: 0), .wait)
+        XCTAssertEqual(pacing.observe(.unmatched, automatic: true, now: 0.1), .wait)
+        XCTAssertEqual(pacing.stepPoints(height: 800), 100)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: 1), .wait)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: 1.2), .checkOverlap)
+        pacing.resume(now: 2)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: 2.2), .wait)
+        XCTAssertEqual(pacing.observe(.joined, automatic: true, now: 2.3), .wait)
+        XCTAssertEqual(pacing.observe(.noFrame, automatic: true, now: 2.4), .scroll)
     }
 }

@@ -310,7 +310,7 @@ for i,name in enumerate(['exportAsGIF','exportAsMP4','cancelRecording'],1):
     body(name,'timer?.invalidate(); Book.hit("record.'+str(i)+'"); '+('Book.back()' if i==3 else 'Book.notice()'))
 save()
 file('Capture/ScrollingCaptureController');expose('ScrollControlPanelState','ScrollControlHUDView')
-buttons('scroll','11 6 - - 7 10 8 9')
+buttons('scroll','11 6 - - 13 9 7 10 8')
 bindings('scroll',{'state.direction':1});save()
 file('Capture/CaptureSizeEditor')
 for func,i in [('applyEditing',1),('cancelEditing',2)]:

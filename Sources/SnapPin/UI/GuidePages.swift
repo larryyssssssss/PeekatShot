@@ -642,11 +642,7 @@
       var output = image
       func advance() {
         state.isAdjusting = false
-        if state.frameCount >= 4 {
-          state.warning = "示例已到末尾"
-          state.isAutoScrolling = false
-          return
-        }
+        state.isReady = false
         let strip = image.cropping(
           to: CGRect(x: 0, y: image.height / 2, width: image.width, height: image.height / 2))!
         let down = state.direction == .down
@@ -658,12 +654,18 @@
           state.previewImage = NSImage(cgImage: next, size: .zero)
           state.frameCount += 1
           state.pixelSizeText = "\(next.width) × \(next.height)"
+          if state.isAutoScrolling && state.frameCount >= 4 {
+            state.isReady = true
+            state.isAutoScrolling = false
+            state.showSeam = false
+          }
         }
       }
       player.apply = { i in
         if i == 0 {
           panel.setFrameOrigin(initial)
           state.warning = nil
+          state.isReady = false
           state.isAutoScrolling = false
           output = image
           state.previewImage = NSImage(cgImage: image, size: .zero)
@@ -672,6 +674,9 @@
           state.showSeam = false
           state.seamY = nil
           state.pixelSizeText = "1468 × 850"
+        } else if i == 5 {
+          state.isAutoScrolling = true
+          advance()
         } else if i == 4 {
           move(CGSize(width: 16, height: 0))
         } else if i == 3 {
@@ -701,20 +706,20 @@
             Book.hit(state.isAutoScrolling ? "scroll.3" : "scroll.4")
             if state.isAutoScrolling {
               advance()
-              self?.sceneTimer = Timer.scheduledTimer(withTimeInterval: 1.3, repeats: true) {
+              self?.sceneTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) {
                 timer in
                 DispatchQueue.main.async {
                   if state.isAutoScrolling { advance() } else { timer.invalidate() }
                 }
               }
             }
-          }, refresh: {}, onCopy: { Book.output(output) }, onPin: { Book.pin(output) },
+          }, refresh: {}, onEdit: { Book.open("edit", output) }, onCopy: { Book.output(output) }, onPin: { Book.pin(output) },
           onBeautify: { Book.open("beauty", output) }, onSave: { Book.open("export", output) },
           onCancel: { Book.back() }))
       content.frame = panel.bounds
       panel.addSubview(content)
       mount(stage, stage.bounds.width, stage.bounds.height)
-      model.note = "拖动标题栏移动面板，双击复位。示例只在手册内拼接。"
+      model.note = "自动滚动结束后，在原面板编辑、保存或复制。拖动标题栏移动，双击复位。"
     }
     func showMenu(_ id: String) {
       let menu = NSMenu()

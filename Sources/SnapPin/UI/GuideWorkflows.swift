@@ -627,6 +627,20 @@
       case ("access", 1):
         try await link("access.3", "intro", "从权限页重新打开引导")
         try await pageTour("intro")
+      case ("scroll", 2...3):
+        apply?(0)
+        try await mark(0.66, 0.75, 3, "开始自动滚动，等待相邻画面对齐") { self.apply?(5) }
+        try await wait(0.5)
+        apply?(5)
+        try await wait(0.5)
+        apply?(5)
+        say("长图已就绪，原面板保留整张预览", 3)
+        try await settle()
+        if chosen == 2 {
+          try await link("scroll.13", "edit", "点编辑，为长图添加标注")
+        } else {
+          try await link("scroll.9", "export", "点保存，检查整张长图的导出尺寸")
+        }
       case ("scroll", 1):
         try await pageTour("scroll")
         try await link("scroll.8", "beauty", "给拼接后的长图加外框")

@@ -38,7 +38,7 @@ final class ScrollingCaptureController {
 
     private var privateSession = false
     private var lastFrame: CGImage?
-    private var waitingTicks = 0
+    private var awaitingFirstFrameSince: TimeInterval?
 
     private init() {}
 
@@ -113,23 +113,36 @@ final class ScrollingCaptureController {
         overlayWindow?.ignoresMouseEvents = true
         controlWindow?.makeKeyAndOrderFront(nil)
 
-        startHardwareStream(
-            displayID: capture.displayID,
-            localRect: targetLocalRect,
-            pixelWidth: initialImg.width,
-            pixelHeight: initialImg.height
-        )
+        startSampling(capture: capture, viewport: initialImg)
+        if autoScroll { startAutoScrollInternal() }
+        updateControlUI()
+    }
 
+    private func startSampling(capture: DisplayCapture, viewport: CGImage) {
+        startHardwareStream(displayID: capture.displayID, localRect: targetLocalRect,
+                            pixelWidth: viewport.width, pixelHeight: viewport.height)
         stitchTimer?.invalidate()
-        stitchTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.performStitchTick()
-            }
+        stitchTimer = Timer.scheduledTimer(withTimeInterval: ScrollCapturePacing.tick, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.performStitchTick() }
         }
+    }
 
-        if autoScroll {
-            startAutoScrollInternal()
-        }
+    private func resumeIfReady() {
+        guard panelState.isReady, let capture = initialCapture, let lastFrame else { return }
+        panelState.isReady = false
+        overlayWindow?.orderFront(nil)
+        controlWindow?.makeKeyAndOrderFront(nil)
+        // Compare the live viewport with the existing seam before sending another event.
+        needsLiveAnchor = false
+        startSampling(capture: capture, viewport: lastFrame)
+    }
+
+    private func showResult() {
+        stopSampling()
+        isAutoScrolling = false
+        panelState.isReady = true
+        panelState.showSeam = false
+        overlayWindow?.orderOut(nil)
         updateControlUI()
     }
 
@@ -152,7 +165,7 @@ final class ScrollingCaptureController {
                 config.scalesToFit = false
                 config.captureResolution = .best
                 config.showsCursor = false
-                config.minimumFrameInterval = CMTime(value: 1, timescale: 8)
+                config.minimumFrameInterval = CMTime(value: 1, timescale: ScrollCapturePacing.streamFPS)
                 config.pixelFormat = kCVPixelFormatType_32BGRA
                 config.queueDepth = 3
 
@@ -169,6 +182,7 @@ final class ScrollingCaptureController {
                     return
                 }
                 self.streamOutput = output
+                self.awaitingFirstFrameSince = ProcessInfo.processInfo.systemUptime
                 self.stream = scStream
             } catch {
                 guard self.latestFrameBox === frameBox else { return }
@@ -247,10 +261,15 @@ final class ScrollingCaptureController {
             onManualScroll: { [weak self] in
                 guard let self else { return }
                 if self.isAdjusting { self.lockRegionAndStartCapture(autoScroll: false) }
-                else { self.panelState.warning = nil; self.pacing.resume() }
+                else {
+                    self.resumeIfReady()
+                    self.panelState.warning = nil
+                    self.pacing.resume()
+                }
             },
             onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
             refresh: { [weak self] in self?.updateControlUI() },
+            onEdit: { [weak self] in self?.finishEdit() },
             onCopy: { [weak self] in self?.finishCopy() },
             onPin: { [weak self] in self?.finishPin() },
             onBeautify: { [weak self] in self?.finishBeautify() },
@@ -287,7 +306,7 @@ final class ScrollingCaptureController {
     }
 
     private func performStitchTick() {
-        guard !isAdjusting, !isStitching, panelState.warning == nil,
+        guard !isAdjusting, !isStitching, !panelState.isReady, panelState.warning == nil,
               let currentBase = stitchedImage else { return }
         if isAutoScrolling, let panel = controlWindow,
            panel.frame.insetBy(dx: -12, dy: -12).contains(NSEvent.mouseLocation) {
@@ -299,16 +318,17 @@ final class ScrollingCaptureController {
         switch latestFrameBox.takeLatest(settle: isAutoScrolling) {
         case .settling: return
         case .empty:
-            if needsLiveAnchor {
-                waitingTicks += 1
-                if waitingTicks >= 10 {
+            if let since = awaitingFirstFrameSince {
+                if ProcessInfo.processInfo.systemUptime - since >= 2.2 {
                     pause(L10n.t("No initial frame. Select the region again.", zh: "未收到首帧，请重新框选。"))
                 }
             } else {
                 handleProgress(.noFrame)
             }
             return
-        case .ready(let frame): nextFrame = frame
+        case .ready(let frame):
+            awaitingFirstFrameSince = nil
+            nextFrame = frame
         }
         // The frozen picker and live stream can differ in cursor, focus and color.
         // Auto mode hasn't moved yet, so anchor directly to the first live frame.
@@ -355,8 +375,9 @@ final class ScrollingCaptureController {
         switch pacing.observe(input, automatic: isAutoScrolling) {
         case .wait: break
         case .scroll: sendSyntheticScroll()
-        case .checkEnd:
-            pause(L10n.t("No movement. Check the end of the page or the selected region.", zh: "画面已停止移动，请确认是否到底或选区能否滚动。"))
+        case .ready: showResult()
+        case .checkRegion:
+            pause(L10n.t("No movement. Check the region or try scrolling manually.", zh: "未检测到滚动，请检查选区或尝试手动滚动。"))
         case .checkOverlap:
             pause(L10n.t("Scroll back until some of the preview is visible, then resume manually.", zh: "暂时无法对齐，已保留长图。请回滚到能看到部分预览内容的位置，再点手动续接。"))
         }
@@ -381,7 +402,7 @@ final class ScrollingCaptureController {
         }
 
         guard let quartzPt = autoScrollPoint() else { return }
-        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: (panelState.direction == .up ? 1 : -1) * Int32(min(100, max(1, targetLocalRect.height / CGFloat(pacing.stepDivisor)))), wheel2: 0, wheel3: 0) {
+        if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: (panelState.direction == .up ? 1 : -1) * pacing.stepPoints(height: targetLocalRect.height), wheel2: 0, wheel3: 0) {
             scrollEvt.location = quartzPt
             scrollEvt.post(tap: .cghidEventTap)
         }
@@ -426,8 +447,8 @@ final class ScrollingCaptureController {
     }
 
     private func startAutoScrollInternal() {
+        resumeIfReady()
         panelState.warning = nil
-        waitingTicks = 0
         isAutoScrolling = true
         pacing.resume()
         guard let quartzPt = autoScrollPoint() else { return }
@@ -451,6 +472,13 @@ final class ScrollingCaptureController {
         } else if response == .alertSecondButtonReturn && isAdjusting {
             lockRegionAndStartCapture(autoScroll: false)
         }
+    }
+
+    private func finishEdit() {
+        guard let img = stitchedImage else { return }
+        if privateSession { CapturePrivacy.mark(img) }
+        stopAndCleanup()
+        ProjectEditor.show(img)
     }
 
     private func finishCopy() {
@@ -488,9 +516,15 @@ final class ScrollingCaptureController {
     private func finishSave() {
         guard let img = stitchedImage else { stopAndCleanup(); return }
         if privateSession { CapturePrivacy.mark(img) }
-        stopAndCleanup()
+        // Keep the full image until the save really succeeds. A cancelled export is recoverable.
+        if isAdjusting { overlayWindow?.orderOut(nil) } else { showResult() }
+        controlWindow?.orderOut(nil)
         if CaptureCoordinator.presentSavePanel(for: img) {
+            stopAndCleanup()
             HistoryManager.shared.record(cgImage: img, source: .screenshot)
+        } else {
+            if isAdjusting { overlayWindow?.orderFront(nil) }
+            controlWindow?.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -498,7 +532,7 @@ final class ScrollingCaptureController {
         stopAndCleanup()
     }
 
-    private func stopAndCleanup() {
+    private func stopSampling() {
         stitchTimer?.invalidate()
         stitchTimer = nil
         let activeStream = stream
@@ -507,13 +541,18 @@ final class ScrollingCaptureController {
         if let activeStream {
             Task { try? await activeStream.stopCapture() }
         }
+        isStitching = false
+        latestFrameBox = LatestFrameBox()
+        awaitingFirstFrameSince = nil
+    }
+
+    private func stopAndCleanup() {
+        stopSampling()
         isAdjusting = true
         isAutoScrolling = false
-        isStitching = false
         initialCapture = nil
         lastFrame = nil
-        latestFrameBox = LatestFrameBox()
-        waitingTicks = 0
+        panelState.isReady = false
         panelState.warning = nil
         panelState.seamY = nil
         panelState.previewImage = nil
@@ -534,6 +573,7 @@ final class ScrollingCaptureController {
 
 @MainActor
 private final class ScrollControlPanelState: ObservableObject {
+    @Published var isReady = false
     @Published var isAdjusting: Bool = true
     @Published var isAutoScrolling: Bool = false
     @Published var frameCount: Int = 1
@@ -552,6 +592,7 @@ private struct ScrollControlHUDView: View {
     let onManualScroll: () -> Void
     let onToggleAutoScroll: () -> Void
     let refresh: () -> Void
+    let onEdit: () -> Void
     let onCopy: () -> Void
     let onPin: () -> Void
     let onBeautify: () -> Void
@@ -565,7 +606,7 @@ private struct ScrollControlHUDView: View {
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(SnapPinTheme.hudCyan)
-                Text(L10n.t("Scrolling Capture", zh: "滚动长截图"))
+                Text(state.isReady ? L10n.t("Capture ready", zh: "长图已就绪") : L10n.t("Scrolling Capture", zh: "滚动长截图"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer(minLength: 0)
@@ -630,17 +671,19 @@ private struct ScrollControlHUDView: View {
                     refresh()
                 }.disabled(state.seamY == nil)
             }
-            Text(state.warning ?? (state.isAdjusting
+            Text(state.warning ?? (state.isReady
+                 ? L10n.t("Edit, save or copy the image. Resume if more content loads.", zh: "可直接编辑、保存或复制。若页面还有内容，可继续滚动。")
+                 : state.isAdjusting
                  ? L10n.t("Choose a direction and scroll inside the region, or start automatically.", zh: "选择方向后，在亮区滚动或点下方开始。")
                  : (state.isAutoScrolling ? L10n.t("Auto-scrolling · Hover over this panel to pause", zh: "自动滚动中 · 鼠标移入本面板自动暂停") : L10n.t("Scroll slowly inside the region in the selected direction.", zh: "请按所选方向在亮区内缓慢滚动。"))))
                 .font(.system(size: 11))
-                .foregroundStyle(state.warning == nil ? Color.white.opacity(0.8) : Color.orange)
+                .foregroundStyle(state.warning != nil ? Color.orange : state.isReady ? SnapPinTheme.success : Color.white.opacity(0.8))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
 
             // 主操作区（清晰主次按钮）
             HStack(spacing: 6) {
-                if state.isAdjusting || state.warning != nil {
+                if state.isAdjusting || state.warning != nil || state.isReady {
                     Button(action: onManualScroll) {
                         Label(state.isAdjusting ? L10n.t("Scroll Manually", zh: "手动滚动") : L10n.t("Resume Manually", zh: "手动续接"), systemImage: "hand.draw")
                             .font(.system(size: 12, weight: .semibold))
@@ -652,54 +695,50 @@ private struct ScrollControlHUDView: View {
 
                 Button(action: onToggleAutoScroll) {
                     Label(
-                        state.isAutoScrolling ? L10n.t("Pause Scrolling", zh: "暂停滚动") : L10n.t("Auto-Scroll", zh: "自动滚动"),
+                        state.isAutoScrolling ? L10n.t("Pause Scrolling", zh: "暂停滚动") : state.isReady ? L10n.t("Resume", zh: "继续滚动") : L10n.t("Auto-Scroll", zh: "自动滚动"),
                         systemImage: state.isAutoScrolling ? "pause.fill" : "arrow.down.circle.fill"
                     )
                     .font(.system(size: 12, weight: .semibold))
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(state.isAutoScrolling ? .orange : SnapPinTheme.accent)
+                .tint(state.isAutoScrolling ? .orange : state.isReady ? .gray : SnapPinTheme.accent)
                 .controlSize(.regular)
             }
 
             Divider().overlay(Color.white.opacity(0.12))
 
-            // 底部交付栏
-            HStack(spacing: 6) {
-                Button(action: onCopy) {
-                    Label(L10n.t("Copy", zh: "复制"), systemImage: "doc.on.doc")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .frame(maxWidth: .infinity)
+            HStack(spacing: 5) {
+                Button(action: onEdit) {
+                    Text(L10n.t("Edit", zh: "编辑"))
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(SnapPinTheme.accent, in: RoundedRectangle(cornerRadius: 6))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(SnapPinTheme.success)
-                .controlSize(.small)
-
-                Button(action: onPin) {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(L10n.t("Pin on Screen", zh: "贴图置顶"))
-
-                Button(action: onBeautify) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(L10n.t("Screenshot Studio", zh: "美化套壳"))
-
                 Button(action: onSave) {
-                    Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 12))
+                    Text(L10n.t("Save", zh: "保存"))
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(SnapPinTheme.success, in: RoundedRectangle(cornerRadius: 6))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(L10n.t("Save to File", zh: "保存到文件"))
+                Button(action: onCopy) {
+                    Text(L10n.t("Copy", zh: "复制"))
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                }
+                Button(action: onPin) {
+                    Image(systemName: "pin.fill").frame(width: 26, height: 28)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .help(L10n.t("Pin on Screen", zh: "贴图置顶"))
+                Button(action: onBeautify) {
+                    Image(systemName: "sparkles").frame(width: 26, height: 28)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .help(L10n.t("Screenshot Studio", zh: "美化套壳"))
             }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .lineLimit(1)
         }
         .padding(12)
         .frame(width: ScrollPanelLayout.size.width, height: ScrollPanelLayout.size.height)
@@ -967,8 +1006,8 @@ private final class LatestFrameBox: @unchecked Sendable {
         defer { lock.unlock() }
         guard let f = frame else { return .empty }
         let now = ProcessInfo.processInfo.systemUptime
-        // At 8 fps, wait longer than one frame but bound the delay on animated pages.
-        if settle && now - lastArrival < 0.16 && now - firstArrival < 0.55 { return .settling }
+        // Allow a quiet frame interval while bounding the delay on animated pages.
+        if settle && now - lastArrival < ScrollCapturePacing.quietPeriod && now - firstArrival < ScrollCapturePacing.maxSettle { return .settling }
         frame = nil
         return .ready(f)
     }
