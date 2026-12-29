@@ -95,7 +95,7 @@ sub('                if settings.defaultSaveFormat == .jpeg {',"""              
                 .id("format")
                 if settings.defaultSaveFormat == .jpeg {""")
 sub('step: 0.05)\n                        Text("\\(Int((settings.jpegQuality', 'step: 0.05).background(TourAnchor(key:"quality",action:{}))\n                        Text("\\(Int((settings.jpegQuality')
-buttons('', 'general.2 general.7 keys.6 prefs.5 access.3 access.2 - -')
+buttons('', 'general.13 general.2 general.7 keys.6 prefs.5 access.3 access.2 - -')
 sub('.id(settings.appLanguage.rawValue)', '.id(settings.appLanguage.rawValue)\n        .onChange(of:selectedTab) { _, tab in Book.tab(tab) }')
 sub('(SMAppService.mainApp.status == .enabled)','false')
 body('updateLaunchAtLogin','loginStatusMessage = "仅模拟登录项，不更改系统设置"')
@@ -262,6 +262,13 @@ for name,i in [('toggleTextSelectionMode',0),('translatePin',1),('openAnnotation
         s,n=re.subn('func '+name+r'\([^\n]*?\{',lambda m:m[0]+' Book.hit("pin.'+str(i)+'");',s)
         assert n==1,name
 sub('self?.controller?.setTextSelectionMode(false)','Book.hit("pin.22"); self?.controller?.setTextSelectionMode(false)')
+sub('    private var cachedOCRBoxes: [PinTextRegion]?', r'''    private var cachedOCRBoxes: [PinTextRegion]?
+    func prepareTourText() {
+        cachedOCRBoxes = [
+        PinTextRegion(text: "湖区徒步计划", line: 0, separator: "", normalizedRect: CGRect(x: 0.44, y: 0.16, width: 0.28, height: 0.10)),
+        PinTextRegion(text: "09:30 湖边散步", line: 1, separator: "\n", normalizedRect: CGRect(x: 0.44, y: 0.39, width: 0.32, height: 0.07))
+        ]
+    }''')
 sub('    func refreshActions() {', '''    var tourTextReady: Bool { pinView.tourTextReady }
     var tourSplitButton: NSButton? {
         pinView.activeActions.arrangedSubviews.compactMap { $0 as? NSButton }.first {
@@ -440,9 +447,18 @@ save()
 file('Capture/CaptureToolbarView')
 sub('private func buildMainBar() {','''private(set) var tourActions = [String:NSButton]()
     private func buildMainBar() {''')
-for button,key in [('redactBtn','mask'),('aiBtn','ai'),('transBtn','translate'),('ocrBtn','ocr'),('qrBtn','qr'),('scrollBtn','scroll'),('recBtn','record'),('beautifyBtn','beauty'),('saveBtn','export'),('pinBtn','pin'),('copyBtn','copy'),('cancelBtn','cancel')]:
+for button,key in [('moreBtn','more'),('aiBtn','ai'),('transBtn','translate'),('ocrBtn','ocr'),('scrollBtn','scroll'),('recBtn','record'),('saveBtn','export'),('pinBtn','pin'),('copyBtn','copy'),('cancelBtn','cancel')]:
     anchor='stack.addArrangedSubview('+button+')'
     sub(anchor,anchor+'; tourActions["'+key+'"] = '+button)
+sub('stack.insertArrangedSubview(redactBtn, at: insertIndex)', 'stack.insertArrangedSubview(redactBtn, at: insertIndex); tourActions["mask"] = redactBtn')
+sub('        hideHoverTip()\n        let menu = NSMenu()','''        hideHoverTip()
+        let menu = tourMoreMenu()
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
+    }
+
+    func tourMoreMenu() -> NSMenu {
+        let menu = NSMenu()''')
+sub('        menu.addItem(beautify)\n\n        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)', '        menu.addItem(beautify)\n        return menu')
 save()
 file('QuickAccessOverlay')
 sub('let actionBar = NSStackView(views: [pinBtn','tourButtons = [pinBtn, annotateBtn, translateBtn, ocrBtn, saveBtn]\n        let actionBar = NSStackView(views: [pinBtn')

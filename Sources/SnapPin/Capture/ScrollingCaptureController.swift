@@ -7,17 +7,15 @@ import CoreMedia
 import CoreVideo
 import SnapPinCore
 
-/// 滚动长截图控制器：
-/// - 全屏暗色遮罩 + 亮色镂空选区，一眼区分当前正在截取的区域
-/// - 控制面板层级（.statusBar + 2）严格高于暗色遮罩（.floating + 1），永远清晰高亮、绝不被遮挡！
-/// - 开始滚动前支持拖拽 8 个缩放手柄微调范围，滚轮一滚或点按钮即锁定开录
+/// 调整时遮罩处理选区，锁定后滚轮穿透到目标应用。控制面板始终独立交互。
 @MainActor
 final class ScrollingCaptureController {
     static let shared = ScrollingCaptureController()
 
     private var overlayWindow: ScrollOverlayWindow?
     private var overlayView: ScrollDimMaskView?
-    private var controlWindow: NSPanel?
+    private var controlWindow: ScrollSessionPanel?
+    private var panelWasMoved = false
     private var stream: SCStream?
     private var streamOutput: ScrollStreamOutput?
     private var stitchTimer: Timer?
@@ -74,12 +72,8 @@ final class ScrollingCaptureController {
             return
         }
 
-        let globalFrame = CoordinateConverter.viewLocalToAppKitGlobal(
-            localRect: localRect,
-            screenAppKitFrame: displayCapture.screenFrame
-        )
         showDimOverlayWindow(screenFrame: displayCapture.screenFrame, initialLocalRect: localRect)
-        showControlPanel(beside: globalFrame, screenFrame: displayCapture.screenFrame)
+        showControlPanel()
         updateControlUI()
     }
 
@@ -115,6 +109,7 @@ final class ScrollingCaptureController {
         overlayView?.isAdjusting = false
         overlayView?.needsDisplay = true
         overlayWindow?.ignoresMouseEvents = true
+        controlWindow?.makeKeyAndOrderFront(nil)
 
         startHardwareStream(
             displayID: capture.displayID,
@@ -190,6 +185,7 @@ final class ScrollingCaptureController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.level = .floating + 1
+        panel.hidesOnDeactivate = false
         panel.hasShadow = false
         panel.ignoresMouseEvents = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -205,7 +201,7 @@ final class ScrollingCaptureController {
                 if self.updateInitialCropFromRect(newLocalRect) {
                     self.updateControlUI()
                 }
-                self.controlWindow?.orderFrontRegardless()
+                if !self.panelWasMoved { self.resetPanelPosition() }
             },
             onScrollWheelStart: { [weak self] in
                 guard let self, self.isAdjusting else { return }
@@ -218,21 +214,33 @@ final class ScrollingCaptureController {
         overlayWindow = panel
     }
 
-    private func showControlPanel(beside targetGlobalRect: CGRect, screenFrame: CGRect) {
-        let panelW: CGFloat = 258
-        let panelH: CGFloat = 405
+    private var globalRegion: CGRect {
+        CoordinateConverter.viewLocalToAppKitGlobal(localRect: targetLocalRect, screenAppKitFrame: targetScreenFrame)
+    }
 
-        var x = targetGlobalRect.maxX + 14
-        if x + panelW > screenFrame.maxX - 10 {
-            x = targetGlobalRect.minX - panelW - 14
-        }
-        if x < screenFrame.minX + 10 {
-            x = screenFrame.maxX - panelW - 14
-        }
-        let y = min(max(targetGlobalRect.midY - panelH / 2, screenFrame.minY + 24), screenFrame.maxY - panelH - 24)
+    private var defaultPanelFrame: CGRect {
+        ScrollPanelLayout.placement(beside: globalRegion, visible: initialCapture?.screen.visibleFrame ?? targetScreenFrame)
+    }
 
+    private func resetPanelPosition() {
+        panelWasMoved = false
+        controlWindow?.setFrameOrigin(defaultPanelFrame.origin)
+    }
+
+    private func movePanel(by delta: CGSize) {
+        guard let panel = controlWindow else { return }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? panel.screen
+        let next = panel.frame.offsetBy(dx: delta.width, dy: delta.height)
+        let bounds = screen?.visibleFrame ?? targetScreenFrame
+        panel.setFrameOrigin(CoordinateConverter.clampRect(next, inside: bounds).origin)
+        panelWasMoved = true
+    }
+
+    private func showControlPanel() {
         let hosting = NSHostingController(rootView: ScrollControlHUDView(
             state: panelState,
+            onMove: { [weak self] in self?.movePanel(by: $0) },
+            onReset: { [weak self] in self?.resetPanelPosition() },
             onManualScroll: { [weak self] in
                 guard let self else { return }
                 if self.isAdjusting { self.lockRegionAndStartCapture(autoScroll: false) }
@@ -247,26 +255,26 @@ final class ScrollingCaptureController {
             onCancel: { [weak self] in self?.cancelSession() }
         ))
 
-        let panel = EscapePanel(
-            contentRect: NSRect(x: x, y: y, width: panelW, height: panelH),
+        let panel = ScrollSessionPanel(
+            contentRect: defaultPanelFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        // 严格高于暗色遮罩（.floating + 1），确保控制面板永远高亮清晰、绝不被遮罩覆盖！
-        panel.level = .statusBar + 2
-        panel.hasShadow = true
-        panel.isFloatingPanel = true
-        panel.isMovableByWindowBackground = true
-        panel.minSize = NSSize(width: panelW, height: panelH)
-        panel.maxSize = NSSize(width: panelW, height: panelH)
+        panel.configureControls()
+        panel.minSize = ScrollPanelLayout.size
+        panel.maxSize = ScrollPanelLayout.size
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hosting.sizingOptions = []
+        hosting.view.frame = CGRect(origin: .zero, size: ScrollPanelLayout.size)
         panel.contentViewController = hosting
+        panel.setFrame(defaultPanelFrame, display: false)
+        panel.onEnter = { [weak self] in self?.finishCopy() }
         panel.onEscape = { [weak self] in self?.cancelSession() }
-        panel.orderFrontRegardless()
         controlWindow = panel
+        panel.makeKeyAndOrderFront(nil)
     }
 
     private func pause(_ reason: String) {
@@ -323,6 +331,16 @@ final class ScrollingCaptureController {
         }
     }
 
+    private func autoScrollPoint() -> CGPoint? {
+        guard let panel = controlWindow,
+              let point = ScrollPanelLayout.scrollPoint(in: globalRegion, avoiding: panel.frame) else {
+            pause(L10n.t("Move the panel off the region, then resume.", zh: "请拖动标题栏移开面板，再继续滚动。"))
+            return nil
+        }
+        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreenFrame.height
+        return CGPoint(x: point.x, y: primaryH - point.y)
+    }
+
     private func sendSyntheticScroll() {
         let mouseAppKit = NSEvent.mouseLocation
         if let ctrlFrame = controlWindow?.frame, ctrlFrame.insetBy(dx: -12, dy: -12).contains(mouseAppKit) {
@@ -331,13 +349,7 @@ final class ScrollingCaptureController {
             return
         }
 
-        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreenFrame.height
-        let centerLocal = CGPoint(x: targetLocalRect.midX, y: targetLocalRect.midY)
-        let quartzPt = CoordinateConverter.viewLocalToQuartz(
-            localPoint: centerLocal,
-            screenAppKitFrame: targetScreenFrame,
-            primaryScreenHeight: primaryH
-        )
+        guard let quartzPt = autoScrollPoint() else { return }
         if let scrollEvt = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: (panelState.direction == .up ? 1 : -1) * Int32(min(140, max(1, targetLocalRect.height / 3))), wheel2: 0, wheel3: 0) {
             scrollEvt.location = quartzPt
             scrollEvt.post(tap: .cghidEventTap)
@@ -387,13 +399,7 @@ final class ScrollingCaptureController {
         waitingTicks = 0
         isAutoScrolling = true
         idleTickCount = 0
-        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreenFrame.height
-        let centerLocal = CGPoint(x: targetLocalRect.midX, y: targetLocalRect.midY)
-        let quartzPt = CoordinateConverter.viewLocalToQuartz(
-            localPoint: centerLocal,
-            screenAppKitFrame: targetScreenFrame,
-            primaryScreenHeight: primaryH
-        )
+        guard let quartzPt = autoScrollPoint() else { return }
         CGWarpMouseCursorPosition(quartzPt)
         if stream != nil { sendSyntheticScroll() }
     }
@@ -490,6 +496,7 @@ final class ScrollingCaptureController {
         controlWindow?.orderOut(nil)
         controlWindow?.close()
         controlWindow = nil
+        panelWasMoved = false
         stitchedImage = nil
     }
 }
@@ -507,9 +514,10 @@ private final class ScrollControlPanelState: ObservableObject {
     @Published var previewImage: NSImage?
 }
 
-/// 精致高对比度深色毛玻璃滚动长截图控制面板（永远置顶于暗色遮罩之上，按钮层次清晰）
 private struct ScrollControlHUDView: View {
     @ObservedObject var state: ScrollControlPanelState
+    let onMove: (CGSize) -> Void
+    let onReset: () -> Void
     let onManualScroll: () -> Void
     let onToggleAutoScroll: () -> Void
     let refresh: () -> Void
@@ -523,14 +531,14 @@ private struct ScrollControlHUDView: View {
         VStack(spacing: 10) {
             // 顶部标题条
             HStack(spacing: 6) {
-                Image(systemName: "scroll.fill")
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(SnapPinTheme.hudCyan)
                 Text(L10n.t("Scrolling Capture", zh: "滚动长截图"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
-                Spacer()
-                Text(state.isAdjusting ? L10n.t("Adjust Region", zh: "调整范围") : L10n.t("\(state.frameCount) frames joined", zh: "已拼 \(state.frameCount) 帧"))
+                Spacer(minLength: 0)
+                Text(state.isAdjusting ? L10n.t("Adjust Region", zh: "调整范围") : L10n.t("\(state.frameCount) frames", zh: "已拼 \(state.frameCount) 帧"))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -550,9 +558,17 @@ private struct ScrollControlHUDView: View {
                 .buttonStyle(.plain)
                 .help(L10n.t("Cancel (Esc)", zh: "取消 (Esc)"))
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(height: 24)
+            .overlay {
+                ScrollPanelGrip(onMove: onMove, onReset: onReset)
+                    .padding(.trailing, 26)
+                    .help(L10n.t("Drag to move · Double-click to reset", zh: "拖动标题栏移动面板，双击复位"))
+            }
 
             // 实时长图预览区
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color.black.opacity(0.45))
                 if let img = state.previewImage {
@@ -568,6 +584,7 @@ private struct ScrollControlHUDView: View {
                     .padding(.vertical, 2)
                     .background(Color.black.opacity(0.68), in: Capsule())
                     .padding(5)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             .frame(height: 132)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
@@ -654,7 +671,7 @@ private struct ScrollControlHUDView: View {
             }
         }
         .padding(12)
-        .frame(width: 258, height: 405)
+        .frame(width: ScrollPanelLayout.size.width, height: ScrollPanelLayout.size.height)
         .background(
             ScrollHUDVisualEffect()
                 .overlay(SnapPinTheme.hudBackdropOverlay)
@@ -676,10 +693,57 @@ private struct ScrollHUDVisualEffect: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-private final class ScrollOverlayWindow: EscapePanel {
+private struct ScrollPanelGrip: NSViewRepresentable {
+    let onMove: (CGSize) -> Void
+    let onReset: () -> Void
+
+    func makeNSView(context: Context) -> ScrollGripView { ScrollGripView() }
+    func updateNSView(_ view: ScrollGripView, context: Context) {
+        view.onMove = onMove
+        view.onReset = onReset
+    }
+}
+
+final class ScrollGripView: NSView {
+    var onMove: ((CGSize) -> Void)?
+    var onReset: (() -> Void)?
+    private var lastPoint: CGPoint?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            lastPoint = nil
+            onReset?()
+        } else {
+            lastPoint = window?.convertPoint(toScreen: event.locationInWindow)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let previous = lastPoint, let window else { return }
+        let point = window.convertPoint(toScreen: event.locationInWindow)
+        lastPoint = point
+        onMove?(CGSize(width: point.x - previous.x, height: point.y - previous.y))
+    }
+
+    override func mouseUp(with event: NSEvent) { lastPoint = nil }
+}
+
+class ScrollSessionPanel: EscapePanel {
+    func configureControls() {
+        // AppKit resets the level to .floating when isFloatingPanel is set.
+        isFloatingPanel = true
+        hidesOnDeactivate = false
+        hasShadow = true
+        ignoresMouseEvents = false
+        isMovableByWindowBackground = false
+        level = .statusBar + 2
+    }
+
     var onEnter: (() -> Void)?
 
-    override var canBecomeKey: Bool { !ignoresMouseEvents }
     override var canBecomeMain: Bool { false }
 
     override func keyDown(with event: NSEvent) {
@@ -689,6 +753,10 @@ private final class ScrollOverlayWindow: EscapePanel {
             super.keyDown(with: event)
         }
     }
+}
+
+private final class ScrollOverlayWindow: ScrollSessionPanel {
+    override var canBecomeKey: Bool { !ignoresMouseEvents }
 }
 
 /// 全屏暗色遮罩 + 亮色镂空 + 可拖拽缩放选区视图（flipped 坐标系，与 CaptureCanvasView 完全一致）
@@ -755,7 +823,7 @@ private final class ScrollDimMaskView: NSView {
                 ctx.strokeEllipse(in: hr)
             }
 
-            let tip = L10n.t("Drag the edges to adjust the region. Scroll or use the buttons to start.", zh: "拖拽边框微调滚动区域 · 滚轮或点右侧按钮即可开始")
+            let tip = L10n.t("Drag the edges to adjust the region. Scroll or use the buttons to start.", zh: "拖动边框调整选区 · 在亮区滚动或点面板按钮开始")
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
                 .foregroundColor: NSColor.white

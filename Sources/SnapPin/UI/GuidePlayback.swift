@@ -26,7 +26,6 @@
       case "capture": return drawing + ["自动打码与复核", "识字与翻译", "截图问答与扫码", "长截图与录屏", "美化与导出", "置顶与复制"]
       case "edit": return drawing + ["美化与保存", "标注后置顶"]
       case "menu": return ["开始截屏", "截图历史", "打开偏好设置"]
-      case "more": return ["连续截图与拼图", "无痕模式", "检查更新"]
       case "quick": return ["补充标注", "提取文字", "翻译原图", "置顶与保存"]
       case "pin": return ["翻转与透明度", "缩放与折叠", "继续标注", "识别表格", "美化贴图", "角外旋转与角内缩放", "划词后拆词提取", "从工具条关闭贴图"]
       case "region": return ["框选与调整", "全屏与取色"]
@@ -302,7 +301,12 @@
       let name = Self.drawing[chosen]
       model.show(page + "." + String(selected))
       try await wait(0.32)
-      try await press(bar.tourButton(tool), "点工具栏里的" + (tool == .rectangle ? "形状" : tool.label))
+      if tool == .spotlight || tool == .ruler {
+        try await moreTool(bar, tool == .spotlight ? "handleMoreSpotlight" : "handleMoreRuler",
+                           "在更多工具里选择" + tool.label)
+      } else {
+        try await press(bar.tourButton(tool), "点工具栏里的" + (tool == .rectangle ? "形状" : tool.label))
+      }
       switch chosen {
       case 0, 10:
         try await press(
@@ -563,9 +567,18 @@
         try await tap("ai.7", "点发送，查看本地示例回答")
       case "scroll":
         run(0)
-        try await mark(0.23, 0.76, 2, "向下滚动，追加第一段") { run(1) }
-        try await mark(0.5, 0.33, 5, "继续滚动，长图预览随之变长") { run(2) }
-        try await mark(0.81, 0.49, 6, "切到接缝，检查重叠处") { run(3) }
+        let stage = target
+        say("拖动标题栏移开面板，双击可复位", 12)
+        try await move(CGPoint(x: 155, y: 350), in: stage)
+        cursor.pressed = true
+        for step in 1...5 {
+          try await move(CGPoint(x: 155 + CGFloat(step) * 16, y: 350), in: stage)
+          run(4)
+        }
+        cursor.pressed = false
+        try await mark(0.55, 0.76, 2, "向下滚动，追加第一段") { run(1) }
+        try await mark(0.68, 0.33, 5, "继续滚动，长图预览随之变长") { run(2) }
+        try await mark(0.87, 0.53, 6, "切到接缝，检查重叠处") { run(3) }
       case "export":
         guard let a = host.exportAccessory else { throw TourError.missingControl(id) }
         say("修改宽度，高度按原比例联动", 1)

@@ -112,9 +112,17 @@
       try await tap(key, text)
       try await follow(page)
     }
+    func moreTool(_ bar: CaptureToolbarView, _ selector: String, _ text: String) async throws {
+      guard let button = bar.tourActions["more"] else { throw TourError.missingControl(text) }
+      try await menuItem(bar.tourMoreMenu(), selector, in: button, text)
+    }
     func command(_ key: String, _ text: String) async throws {
       let bar = (host.hosted as? PinAnnotationEditorView)?.toolbarView ?? host.canvas.toolbarView
-      try await press(bar?.tourActions[key], text)
+      if let bar, key == "qr" || key == "beauty" {
+        try await moreTool(bar, key == "qr" ? "handleMoreQRCode" : "handleMoreBeautify", text)
+      } else {
+        try await press(bar?.tourActions[key], text)
+      }
       try await follow(key)
     }
     func drawing(_ index: Int) async throws {
@@ -182,6 +190,7 @@
       let old = settings.enabledSensitiveCategories
       settings.enabledSensitiveCategories.insert(.email)
       defer { settings.enabledSensitiveCategories = old }
+      try await press(host.canvas.toolbarView.tourButton(.mosaic), "选择马赛克，展开第二排工具")
       try await press(host.canvas.toolbarView.tourActions["mask"], "点眼睛图标，自动检查图片里的邮箱")
       for _ in 0..<100 {
         if !host.canvas.tourScanning { break }
@@ -217,7 +226,7 @@
         try await pageTour("ai")
         try await wait(1.5)
         try await freshSheet()
-        try await command("qr", "点扫码图标，打开示例识别结果")
+        try await command("qr", "在更多工具里选识别二维码")
         try await pageTour("qr")
       case ("capture", 15):
         try await command("scroll", "点卷轴，截取超出一屏的内容")
@@ -226,7 +235,7 @@
         try await command("record", "点摄像机，查看录屏控制条")
         try await pageTour("record")
       case ("capture", 16), ("edit", 12):
-        try await command("beauty", "点星光图标，给截图加背景和外框")
+        try await command("beauty", "在更多工具里选截图美化")
         try await pageTour("beauty")
         try await link("beauty.10", "export", "点保存，按成品尺寸设置导出参数")
         try await pageTour("export")
@@ -296,7 +305,7 @@
       }
       try await pulse {
         self.perform {
-          if let pin = self.host.pinned, view.window === pin.window {
+          if item.target is CaptureToolbarView || (self.host.pinned != nil && view.window === self.host.pinned?.window) {
             menu.performActionForItem(at: menu.index(of: item))
           } else {
             self.host.menuAction(item)
@@ -308,29 +317,14 @@
       guard let b = target as? NSPopUpButton, let m = b.menu else {
         throw TourError.missingControl(id)
       }
-      let entries =
-        id == "menu"
-        ? [
-          ("actionStartCapture", "region", "开始截屏"), ("actionShowHistory", "history", "截图历史"),
-          ("actionShowSettings", "general", "偏好设置"),
-        ]
-        : [
-          ("collage", "collage", "连续截图与拼图"),
-          ("togglePrivacy", "", "无痕模式"), ("actionCheckForUpdates", "update", "检查更新"),
-        ]
+      let entries = [
+        ("actionStartCapture", "region", "开始截屏"), ("actionShowHistory", "history", "截图历史"),
+        ("actionShowSettings", "general", "偏好设置"),
+      ]
       let (selector, dest, title) = entries[chosen]
-      let old = CapturePrivacy.enabled
       try await menuItem(m, selector, in: b, "打开菜单，选择「" + title + "」")
-      if dest.isEmpty {
-        restore = { [weak self] in
-          CapturePrivacy.enabled = old
-          self?.visit(id)
-        }
-        say(CapturePrivacy.enabled ? "无痕已开启，新的截图不进入历史" : "已退出无痕模式", 7)
-        return
-      }
       try await follow(dest)
-      if dest == "edit" { try await drawing(2) } else { try await pageTour(dest) }
+      try await pageTour(dest)
     }
     func pinFlow() async throws {
       guard let pin = host.pinned, let view = pin.window?.contentView else {
@@ -349,9 +343,14 @@
         try await wait(0.7)
         try await animate(1.2) { pin.setOpacity(0.4 + 0.6 * $0) }
       case 1:
-        try await menuItem(m, "menuToggleThumb", in: view, "右键选择折叠，给桌面让出位置")
+        let settings = AppSettings.shared
+        let previous = settings.pinDoubleClickAction
+        defer { settings.pinDoubleClickAction = previous }
+        settings.pinDoubleClickAction = .toggleThumbnail
+        say("双击动作为折叠时，双击贴图可暂时收小", 14)
+        pin.handleDoubleClick()
         try await wait(1)
-        pin.toggleThumbnailMode()
+        pin.handleDoubleClick()
         say("展开后滚动鼠标，调整参考图大小", 9)
         pin.adjustZoom(delta: 1)
         try await wait(1)
@@ -404,6 +403,7 @@
         else { throw TourError.missingControl("旋转后的等比缩放结果") }
         try await wait(1)
       case 6:
+        pin.prepareTourText()
         try await menuItem(m, "menuToggleTextSelect", in: view, "开启划词，在原图上选择文字")
         for _ in 0..<50 where !pin.tourTextReady {
           if testing { try await Task.sleep(for: .milliseconds(100)) }
@@ -466,7 +466,7 @@
       let s = AppSettings.shared
       switch (id, chosen) {
       case ("capture", _), ("edit", _): try await toolbarFlow(id)
-      case ("menu", _), ("more", _): try await menuFlow(id)
+      case ("menu", _): try await menuFlow(id)
       case ("quick", _): try await quickFlow()
       case ("pin", _): try await pinFlow()
       case ("history", 1...3):

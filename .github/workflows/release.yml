@@ -15,6 +15,20 @@ permissions:
   contents: write
 
 jobs:
+  native-guide:
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify guide pages and walkthroughs on an isolated desktop
+        env:
+          GUIDE_SKIP_IMAGES: "1"
+        run: |
+          scripts/native_guide.sh --verify --all
+          scripts/native_guide.sh --tours --all
+
   build-and-release:
     runs-on: macos-15-intel
     steps:

@@ -17,7 +17,6 @@
   enum Book {
     static weak var host: NativeGuide!
     static let clip = NSPasteboard.withUniqueName()
-    static var desktopHidden = false
     static var pinCount: Int { host.pinned == nil ? 0 : 1 }
     static var control: NSView!
     static var alert: NSAlert!
@@ -30,7 +29,7 @@
       "translation": .translation, "chat": .aiChat, "pinprefs": .pin, "access": .permissions,
     ]
     static let groups = [
-      ("开始使用", ["menu", "more", "intro", "update"]),
+      ("开始使用", ["menu", "intro", "update"]),
       ("截图与标注", ["capture", "region", "size", "rules", "quick", "scroll", "record"]),
       ("桌面与整理", ["pin", "edit", "history", "collage", "beauty", "export"]),
       ("识别与阅读", ["ocr", "table", "translate", "qr", "ai"]),
@@ -355,7 +354,7 @@
       sceneTimer?.invalidate()
       sceneTimer = nil
       RegionRecorderController.shared.timer?.invalidate()
-      if playback || (id != "menu" && id != "more"), let pin = pinned {
+      if playback || id != "menu", let pin = pinned {
         if let panel = pin.window { window.removeChildWindow(panel) }
         pinned = nil
         pin.setPinVisible(false)
@@ -554,7 +553,7 @@
           if i == 1 { vm.draftPrompt = "行程几点开始？" }
           if i == 2 { vm.sendCurrentDraft(onActivity: {}) }
         }
-        vm.showSidebar = previous == "chat" || previous == "more"
+        vm.showSidebar = previous == "chat" || previous == "menu"
         mount(
           AIChatFloatingView(
             viewModel: vm, store: memory, onUserActivity: {},
@@ -584,7 +583,7 @@
         RegionRecorderController.shared.showControlBar(beside: .zero, screenFrame: stage.bounds)
         mount(Book.control, 376, 48)
         model.note = "只有计时器在运行，不采集屏幕。"
-      case "menu", "more": showMenu(id)
+      case "menu": showMenu(id)
       case "update": showUpdate()
       default: preconditionFailure(id)
       }
@@ -631,6 +630,15 @@
       let state = ScrollControlPanelState()
       state.previewImage = NSImage(cgImage: image, size: .zero)
       state.pixelSizeText = "\(image.width) × \(image.height)"
+      let stage = NSView(frame: CGRect(x: 0, y: 0, width: 450, height: 400))
+      let initial = CGPoint(x: 96, y: 20)
+      let panel = NSView(frame: CGRect(origin: initial, size: ScrollPanelLayout.size))
+      stage.addSubview(panel)
+      let move: (CGSize) -> Void = { [weak panel, weak stage] delta in
+        guard let panel, let stage else { return }
+        let next = panel.frame.offsetBy(dx: delta.width, dy: delta.height)
+        panel.setFrameOrigin(CoordinateConverter.clampRect(next, inside: stage.bounds).origin)
+      }
       var output = image
       func advance() {
         state.isAdjusting = false
@@ -654,6 +662,9 @@
       }
       player.apply = { i in
         if i == 0 {
+          panel.setFrameOrigin(initial)
+          state.warning = nil
+          state.isAutoScrolling = false
           output = image
           state.previewImage = NSImage(cgImage: image, size: .zero)
           state.frameCount = 1
@@ -661,15 +672,25 @@
           state.showSeam = false
           state.seamY = nil
           state.pixelSizeText = "1468 × 850"
+        } else if i == 4 {
+          move(CGSize(width: 16, height: 0))
         } else if i == 3 {
           state.showSeam = true
         } else {
           advance()
         }
       }
-      mount(
+      let content = NSHostingView(rootView:
         ScrollControlHUDView(
           state: state,
+          onMove: { delta in
+            Book.hit("scroll.12")
+            move(delta)
+          },
+          onReset: { [weak panel] in
+            Book.hit("scroll.12")
+            panel?.setFrameOrigin(initial)
+          },
           onManualScroll: {
             Book.hit(state.isAdjusting ? "scroll.2" : "scroll.5")
             advance()
@@ -689,8 +710,11 @@
             }
           }, refresh: {}, onCopy: { Book.output(output) }, onPin: { Book.pin(output) },
           onBeautify: { Book.open("beauty", output) }, onSave: { Book.open("export", output) },
-          onCancel: { Book.back() }), 258, 405)
-      model.note = "用示例图片分段演示，不滚动其他应用。"
+          onCancel: { Book.back() }))
+      content.frame = panel.bounds
+      panel.addSubview(content)
+      mount(stage, stage.bounds.width, stage.bounds.height)
+      model.note = "拖动标题栏移动面板，双击复位。示例只在手册内拼接。"
     }
     func showMenu(_ id: String) {
       let menu = NSMenu()
@@ -711,14 +735,12 @@
         }
       }
       prepare(menu)
-      let shown = id == "more" ? menu.items.compactMap(\.submenu).first ?? menu : menu
       let btn = NSPopUpButton(frame: .zero, pullsDown: true)
       let title = NSMenuItem(
-        title: id == "more" ? "更多工具" : "PeekatShot 菜单栏", action: nil, keyEquivalent: "")
+        title: "PeekatShot 菜单栏", action: nil, keyEquivalent: "")
       title.image = AppSettings.shared.menuBarIcon.image()
-      shown.supermenu?.items.first(where: { $0.submenu === shown })?.submenu = nil
-      shown.insertItem(title, at: 0)
-      btn.menu = shown
+      menu.insertItem(title, at: 0)
+      btn.menu = menu
       mount(btn, 215, 32)
       if let panel = pinned?.window {
         let anchor = window.convertPoint(
@@ -733,9 +755,8 @@
       let mappings: [String: (String, String)] = [
         "actionStartCapture": ("menu.0", "region"), "actionPinClipboard": ("menu.1", "pin"),
         "actionShowHistory": ("menu.5", "history"),
-        "actionShowAIChatHistory": ("more.1", "ai"), "actionShowSettings": ("menu.7", "general"),
-        "actionQuit": ("menu.8", ""), "collage": ("more.0", "collage"),
-        "actionShowOnboarding": ("more.4", "intro"), "actionCheckForUpdates": ("more.5", "update"),
+        "actionShowAIChatHistory": ("menu.6", "ai"), "actionShowSettings": ("menu.7", "general"),
+        "actionQuit": ("menu.8", ""),
       ]
       if let (key, dest) = mappings[sel] {
         Book.hit(key)
@@ -755,16 +776,6 @@
         pinned?.closePin()
         showMenu(model.page)
         Book.hit("menu.4")
-      } else if sel == "togglePrivacy" {
-        CapturePrivacy.enabled.toggle()
-        showMenu(model.page)
-        Book.hit("more.3")
-        model.note = CapturePrivacy.enabled ? "已开启演示无痕模式" : "已关闭演示无痕模式"
-      } else if sel == "actionToggleDesktopIcons" {
-        Book.desktopHidden.toggle()
-        showMenu(model.page)
-        Book.hit("more.2")
-        Book.notice()
       } else {
         Book.notice()
       }
@@ -853,17 +864,14 @@
           vm.replaceAllMatches()
           precondition(vm.text == "湖畔、湖畔")
         }
-        if id == "menu" || id == "more" {
+        if id == "menu" {
           let menu = (self.hosted as? NSPopUpButton)?.menu
           let actions = menu?.items.compactMap { $0.representedObject as? String } ?? []
-          if id == "menu" {
-            precondition(actions.filter { $0 == "actionShowHistory" }.count == 1)
-            precondition(!actions.contains("recent") && !actions.contains("actionOpenScreenshotsFolder"))
-          } else {
-            precondition(actions.contains("collage") && actions.contains("togglePrivacy"))
-            precondition(!actions.contains("editImage") && !actions.contains("editClipboard"))
-            precondition(menu?.items.allSatisfy { $0.submenu == nil } == true)
-          }
+          precondition(actions.filter { $0 == "actionShowHistory" }.count == 1)
+          precondition(actions.contains("actionShowSettings"))
+          precondition(Set(actions).isDisjoint(with: ["recent", "actionOpenScreenshotsFolder",
+            "collage", "togglePrivacy", "editImage", "editClipboard"]))
+          precondition(menu?.items.allSatisfy { $0.submenu == nil } == true)
         }
         if id == "history" {
           let rightArrow = NSEvent.keyEvent(
@@ -879,7 +887,7 @@
           self.recordAlert?.buttons.first?.performClick(nil)
           precondition(self.model.focusKey == "update.2" && !self.model.note.isEmpty)
         }
-        let backPage = id == "menu" ? "more" : "menu"
+        let backPage = id == "menu" ? "general" : "menu"
         self.previousPages = [backPage]
         if id == "size" {
           self.sendEscape()

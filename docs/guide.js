@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id),
   say = (s) => ($("message").textContent = s);
 const groups = {
   截屏与标注: "capture region size rules scroll record",
-  桌面与编辑: "menu more quick pin edit history collage beauty export",
+  桌面与编辑: "menu quick pin edit history collage beauty export",
   识别与对话: "ocr table translate ai",
   引导与偏好设置:
     "intro general keys prefs pinprefs access providers translation chat",
@@ -219,7 +219,7 @@ $("timeline").onclick = () => {
         .map(([key, r]) => {
           let [k, a] = key.split("/");
           const action = pages[k]?.actions.findIndex((x) => x[0] === a) ?? -1;
-          const title = (pages[k]?.name ?? (k === "recent" ? "最近截图速览" : k)) + " / " + a;
+          const title = (pages[k]?.name ?? (k === "recent" ? "最近截图速览" : k === "more" ? "更多工具" : k)) + " / " + a;
           if (action < 0) return `<section><b>${title}</b>${changesHTML(r)}</section>`;
           return `<button onclick="$('modal').close();go('${k}',${action})">${title}<br>${changesHTML(r)}</button>`;
         })
@@ -639,7 +639,13 @@ function scene() {
     s =
       '宽 <input id="w" type=number min=1 value=900 style="width:95px"> 高 <input id="h" type=number min=1 value=450 style="width:95px"> px';
   if (id === "export") s = exportDemo();
-  if (id === "scroll") s = '<div id="frames"></div>';
+  if (id === "scroll") s = `<div id="scroll-stage" style="position:relative;height:208px;background:#a6b5b2;border-radius:8px;overflow:hidden">
+    <div style="position:absolute;inset:10px 36% 10px 12px;background:white;border:2px solid #069dc2;padding:14px;text-align:left;line-height:2">湖区徒步计划<br>09:30 湖边散步<br>14:00 森林小径</div>
+    <div id="scroll-panel" style="position:absolute;right:8px;top:12px;width:min(176px,94%);padding:10px;background:#20282e;color:white;border-radius:10px">
+      <div id="scroll-grip" style="cursor:grab;user-select:none;touch-action:none;padding:4px;font-weight:600">✥　滚动长截图</div>
+      <div id="frames" style="padding:8px;overflow-wrap:anywhere;font-size:12px"></div>
+      <button onclick="act(2)">手动滚动</button>
+    </div></div>`;
   if (id === "record") s = '<h1 id="clock">● 00:00</h1>';
   if (id === "intro")
     s =
@@ -672,6 +678,22 @@ function scene() {
   if (id === "size")
     for (let key of ["w", "h"]) $(key).oninput = () => ratio(key);
   if (id === "rules" && !state.rules2) rules(false);
+  if (id === "scroll") {
+    const grip = $("scroll-grip"), hud = $("scroll-panel"), stage = $("scroll-stage");
+    hud.onpointerenter = () => clearInterval(timer);
+    grip.onpointerdown = (event) => {
+      if (event.button !== 0) return;
+      explain("scroll", 12);
+      const x = event.clientX - hud.offsetLeft, y = event.clientY - hud.offsetTop;
+      grip.setPointerCapture(event.pointerId);
+      grip.onpointermove = (move) => {
+        if (!grip.hasPointerCapture(move.pointerId)) return;
+        hud.style.left = Math.max(0, Math.min(stage.clientWidth - hud.offsetWidth, move.clientX - x)) + "px";
+        hud.style.top = Math.max(0, Math.min(stage.clientHeight - hud.offsetHeight, move.clientY - y)) + "px";
+      };
+    };
+    grip.ondblclick = () => { hud.style.left = ""; hud.style.top = "12px"; };
+  }
   if (id === "pin") {
     dragPin();
     renderPinRail();
@@ -1211,6 +1233,9 @@ function act(i) {
       case "all":
       case "resetRules":
         rules(d === "all");
+        break;
+      case "movePanel":
+        $("scroll-panel").style.left = $("scroll-panel").style.left ? "" : "8px";
         break;
       case "auto":
         clearInterval(timer);
